@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "bun run --cwd packages/cli src/index.ts",
     "dev:sandbox": "script/dev-sandbox.sh bun run dev",
+    "check:isolation": "bun script/check-isolation.ts",
     "dev:vite": "bun run --cwd packages/cli --conditions=browser dev/vite.ts",
     "dev:desktop": "bun --cwd packages/desktop dev",
     "dev:web": "bun --cwd packages/app dev",
