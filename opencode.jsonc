@@ -1,0 +1,130 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Project config for building this fork WITH the owner's installed opencode (1.18.x).
+  // The fork itself never reads this file (it reads autogit.json and .autogit/).
+  // Guide: docs/autogit/opencode/README.md. Rules are evaluated in order; the last match wins.
+  "watcher": {
+    "ignore": [".worktrees/**", ".sandbox/**"]
+  },
+  "permission": {
+    "bash": {
+      "*": "allow",
+      // Anything that runs, installs, or tests the fork goes through the sandbox.
+      "bun *": "deny",
+      "bunx *": "deny",
+      "*dev-sandbox.sh *": "allow",
+      // The owner's opencode installation (docs/autogit/ISOLATION_SPEC.md §1) and shell rc files.
+      "opencode": "deny",
+      "opencode *": "deny",
+      "*kill*opencode*": "deny",
+      "*.config/opencode*": "deny",
+      "*.local/share/opencode*": "deny",
+      "*.local/state/opencode*": "deny",
+      "*.cache/opencode*": "deny",
+      "*/.opencode*": "deny",
+      "*.local/share/opencode/tool-output/*": "allow",
+      "*.bashrc*": "deny",
+      "*.bash_profile*": "deny",
+      "*.zshrc*": "deny",
+      "*.profile*": "deny",
+      // Global installs and machine-wide changes.
+      "sudo *": "deny",
+      "*--global*": "deny",
+      "npm * -g*": "deny",
+      "pnpm * -g*": "deny",
+      "yarn global*": "deny",
+      // Git and GitHub: no history rewrites, no repository or account changes.
+      "*git push*--force": "deny",
+      "*git push*--force *": "deny",
+      "*git push* -f": "deny",
+      "*git push* -f *": "deny",
+      "*git push* +*": "deny",
+      "gh repo create*": "deny",
+      "gh repo delete*": "deny",
+      "gh repo edit*": "deny",
+      "gh repo rename*": "deny",
+      "gh repo archive*": "deny",
+      "gh secret*": "deny",
+      "gh variable*": "deny",
+      "gh auth*": "deny",
+      "gh release*": "deny",
+      "gh ruleset*": "deny",
+      "*gh api*DELETE*": "deny",
+      "rm -rf /*": "deny",
+      "rm -rf ~*": "deny",
+      "rm -rf $HOME*": "deny"
+    },
+    "external_directory": {
+      "~/.config/opencode*": "deny",
+      "~/.local/share/opencode*": "deny",
+      "~/.local/state/opencode*": "deny",
+      "~/.cache/opencode*": "deny",
+      "~/.opencode*": "deny",
+      "~/.local/share/opencode/tool-output/*": "allow",
+      "~/.bashrc": "deny",
+      "~/.bash_profile": "deny",
+      "~/.zshrc": "deny",
+      "~/.profile": "deny",
+      "/tmp/*": "allow"
+    }
+  },
+  "agent": {
+    "autogit-lead": {
+      "description": "AutoGIT lead: plans, writes briefs, dispatches implementer and reviewer subagents, merges PRs, keeps the ledger.",
+      "mode": "primary",
+      "model": "opencode-go/muse-spark-1.3-contributor",
+      "prompt": "{file:./docs/autogit/opencode/agents/lead.md}",
+      "permission": {
+        "task": {
+          "*": "deny",
+          "autogit-implementer": "allow",
+          "autogit-reviewer": "allow",
+          "explore": "allow"
+        }
+      }
+    },
+    "autogit-implementer": {
+      "description": "Implements exactly one AutoGIT ledger task, test-first, in its own git worktree and opens a PR. Prompt format: TASK <ID> | WORKTREE <absolute path> | BRANCH <branch> | BRIEF <path>.",
+      "mode": "subagent",
+      "model": "opencode-go/muse-spark-1.3-contributor",
+      "prompt": "{file:./docs/autogit/opencode/agents/implementer.md}",
+      "permission": {
+        "task": "deny",
+        "edit": {
+          "*docs/autogit/state/tasks.yaml": "deny",
+          "*docs/autogit/state/STATUS.md": "deny",
+          "*docs/autogit/state/DISPATCH.md": "deny"
+        },
+        "bash": {
+          "gh pr merge*": "deny",
+          "*git push* main": "deny",
+          "*git push* main:*": "deny",
+          "*git push*:main": "deny"
+        }
+      }
+    },
+    "autogit-reviewer": {
+      "description": "Reviews one AutoGIT pull request on a different model family and posts one verdict comment. Prompt format: PR <n> | TASK <ID> | BRIEF <path> | WORKTREE <absolute path>.",
+      "mode": "subagent",
+      "model": "opencode-go/kimi-k3",
+      "prompt": "{file:./docs/autogit/opencode/agents/reviewer.md}",
+      "permission": {
+        "task": "deny",
+        "edit": "deny",
+        "bash": {
+          "git push*": "deny",
+          "git commit*": "deny",
+          "git rebase*": "deny",
+          "git reset*": "deny",
+          "git checkout*": "deny",
+          "git switch*": "deny",
+          "gh pr merge*": "deny",
+          "gh pr review*": "deny",
+          "gh pr close*": "deny",
+          "gh pr edit*": "deny",
+          "gh pr ready*": "deny"
+        }
+      }
+    }
+  }
+}

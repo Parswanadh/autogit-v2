@@ -14,6 +14,9 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Task worktrees (.worktrees/<branch>) share the main checkout's private bun and install cache.
+common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo "$repo/.git")"
+main="$(dirname "$common")"
 root="$repo/.sandbox"
 real_home="${AUTOGIT_REAL_HOME:-$HOME}"
 mkdir -p "$root"/{home,config,data,cache,state,tmp,bun-cache}
@@ -29,9 +32,9 @@ export TMPDIR="/tmp/autogit-sandbox-$(id -u)"
 mkdir -p "$TMPDIR"
 export OPENCODE_TEST_HOME="$HOME" AUTOGIT_TEST_HOME="$HOME"
 export OPENCODE_DISABLE_AUTOUPDATE=1 AUTOGIT_DISABLE_AUTOUPDATE=1
-export BUN_INSTALL_CACHE_DIR="$root/bun-cache"
+export BUN_INSTALL_CACHE_DIR="$main/.sandbox/bun-cache"
 export AUTOGIT_SANDBOX=1
-[ -d "$root/bun/bin" ] && export PATH="$root/bun/bin:$PATH"
+[ -d "$main/.sandbox/bun/bin" ] && export PATH="$main/.sandbox/bun/bin:$PATH"
 [ -f "$real_home/.gitconfig" ] && export GIT_CONFIG_GLOBAL="$real_home/.gitconfig"
 
 if ! command -v bwrap >/dev/null 2>&1; then

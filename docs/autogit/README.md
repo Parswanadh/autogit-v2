@@ -12,7 +12,8 @@ Everything an agent team needs to rebuild AutoGIT as a fork of [`anomalyco/openc
 | [AGENT_PROTOCOL.md](AGENT_PROTOCOL.md) | Roles, TDD rules, git/GitHub cadence, state ledger, subagent dispatch, worker CLI commands, review checklist | Every agent |
 | [tasks.yaml](tasks.yaml) | Initial backlog: 70 tasks across 7 phases with dependencies, owned paths, acceptance criteria | Lead (single writer) |
 | [templates/PR.md](templates/PR.md) | Pull request template | Implementers |
+| [opencode/](opencode/README.md) | Running the build with the owner's opencode: lead/implementer/reviewer agents, permission rules, kickoff message | Owner, lead |
 
-How to start: open a Claude Code session in the directory that should contain the fork, paste the Lead prompt from `KICKOFF_PROMPT.md`, replace `<owner>`, and answer any of PRD §22's decisions you want to change from the defaults.
+How to start with opencode (Phase 1 onward): follow [opencode/README.md](opencode/README.md). How to start with Claude Code: open a Claude Code session in the directory that should contain the fork, paste the Lead prompt from `KICKOFF_PROMPT.md`, replace `<owner>`, and answer any of PRD §22's decisions you want to change from the defaults.
 
 Provenance: written 2026-10-04 from AutoGIT commit `e8692ad` and opencode `v2` at `077444b9`. Analysis used direct source reading plus delegated deep reads by `agy` (Gemini 3.8 Flash High) and `opencode` (Muse Spark 1.3), each spot-checked against source.

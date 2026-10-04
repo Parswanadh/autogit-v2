@@ -82,10 +82,10 @@ Branch protection on `main` (repository ruleset): require CI checks `check`, `te
 ### 4.2 Branches and worktrees
 
 - One task → one branch → one PR. Branch name: task ID + up to two words, hyphenated, no slashes (upstream rule), e.g. `p1-run-store`.
-- Each implementer works in its own worktree:
+- Each implementer works in its own worktree under `.worktrees/` (gitignored; `script/dev-sandbox.sh` shares the main checkout's private bun and install cache with it):
   ```bash
-  git fetch origin && git worktree add ../autogit-wt/p1-run-store -b p1-run-store origin/main
-  cd ../autogit-wt/p1-run-store && bun install --frozen-lockfile
+  git fetch origin && git worktree add .worktrees/p1-run-store -b p1-run-store origin/main
+  cd .worktrees/p1-run-store && script/dev-sandbox.sh bun install --frozen-lockfile
   ```
   Bun's global install cache (`~/.bun/install/cache`, hardlinked) keeps per-worktree installs fast; re-run `bun install` only when `bun.lock` changes. Remove finished worktrees promptly; expect roughly one full `node_modules` per active worktree on disk.
 - Rebase on `origin/main` before requesting review; never merge `main` into a task branch.
