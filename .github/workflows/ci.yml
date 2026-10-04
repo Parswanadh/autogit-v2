@@ -1,0 +1,67 @@
+# AutoGIT CI (docs/autogit/AGENT_PROTOCOL.md §4.5).
+# Runs on pull requests and on pushes to main only: private-repo Actions minutes are limited, and task
+# branches are pushed after every commit. Superseded runs are cancelled.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
+      - name: Static isolation check
+        run: bun script/check-isolation.ts
+      - name: Isolation guards (util)
+        working-directory: packages/util
+        run: bun test test/isolation.test.ts test/global.test.ts
+      - name: Isolation guards (cli)
+        working-directory: packages/cli
+        run: bun test test/isolation.test.ts test/env-shim.test.ts
+      - name: Isolation guards (core config discovery and agent shells)
+        working-directory: packages/core
+        run: bun test test/config/config.test.ts test/tool-shell.test.ts test/plugin/plan.test.ts test/preload.test.ts test/logging.test.ts
+
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
+      - run: bun run check
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [util, cli, autogit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
+      - name: Test ${{ matrix.package }}
+        working-directory: packages/${{ matrix.package }}
+        run: bun test
+
+  ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
+      - name: Validate task ledger
+        run: bun script/ledger-status.ts --check
