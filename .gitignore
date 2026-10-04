@@ -36,3 +36,8 @@ RELEASE_REVIEW.md
 logs/
 *.bun-build
 tsconfig.tsbuildinfo
+
+# AutoGIT fork: local isolation sandbox and agent artefacts
+.sandbox/
+bench-results/
+.agent-log.txt

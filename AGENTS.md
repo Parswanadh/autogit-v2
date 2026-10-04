@@ -190,3 +190,16 @@ const table = sqliteTable("session", {
 - Keep event replay ownership separate from clustered Session execution ownership.
 - Keep the Instructions algebra and built-ins in `src/instructions`; keep instruction producers with their observed domains, and keep Session History selection plus `InstructionState` and `InstructionEntry` persistence Session-owned. `InstructionDiscovery` observes ambient global and upward-project instructions. The runner composes built-ins, discovery, guidance, and entries explicitly in `loadInstructions`; there is no instruction registry.
 - `session.instructions.updated` stores changed source keys and content hashes and may freeze rendered chronological update text. Blob values live once in `instruction_blob`; the projected `instruction_state` row is the normal boundary-processing source of current and initial values. Request assembly renders the epoch baseline from stored values, while later frozen updates enter history as durable System messages. Completed compaction moves the instruction epoch; Session movement retains it so destination instruction changes are chronological, while committed revert clears it. Forks adopt the parent's newest instruction values even when copied message history ends at an earlier boundary. Unavailable sources retain the last value and block only the initial complete delta.
+
+## AutoGIT fork
+
+This repository is **AutoGIT**, a fork of `anomalyco/opencode` (branch `v2`). The product plan, specs, and task ledger live in `docs/autogit/` (start with `docs/autogit/README.md`). Upstream rules above still apply; these rules are added:
+
+1. **Isolation first.** The owner's opencode install must never be read or written: `~/.config/opencode`, `~/.local/share/opencode`, `~/.cache/opencode`, `~/.local/state/opencode`, `~/.opencode`, the opencode PATH line in shell rc files, ports 49374/49375. Until task P0-11 is done, run the fork (`bun run dev`, built binaries, server-starting tests, `bun install`) only through `script/dev-sandbox.sh`. Never run the fork's `uninstall` or `upgrade` outside the sandbox. See `docs/autogit/ISOLATION_SPEC.md`.
+2. **Test first.** No production change without a failing test that demands it; PRs show RED and GREEN evidence.
+3. **Small steps, pushed.** Commit on every green step, push after every commit, one PR per task; commit trailer `Task: <id>`.
+4. **Owned paths.** Change only the paths your task owns (`docs/autogit/state/tasks.yaml`).
+5. **Upstream edits** only where `docs/autogit/PRD.md` §6.7 allows, each recorded in `docs/autogit/UPSTREAM_DIFF.md`.
+6. **No live LLM calls in tests**; use the scripted model or cassettes. Never write secrets anywhere in the repo.
+7. **Ledger.** `docs/autogit/state/tasks.yaml` and `STATUS.md` have one writer (the lead). Implementers report through their PR and `docs/autogit/state/handoffs/<task>.md`.
+8. Full protocol: `docs/autogit/AGENT_PROTOCOL.md`.

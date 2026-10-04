@@ -1,0 +1,343 @@
+# AutoGIT fork — task ledger (initial backlog)
+# Copy to docs/autogit/state/tasks.yaml in the fork. Single writer: the lead (AGENT_PROTOCOL §5.2).
+# status: todo | ready | in_progress | review | done | blocked
+# agent hint: claude | opencode | agy | any
+# priority: must (default) | should | stretch (post-v1; skip unless time allows)
+# paths: owned paths (globs). Tasks with overlapping paths must not run concurrently.
+
+version: 1
+upstream: { repo: anomalyco/opencode, branch: v2, pinned_sha: 0d536d2d7d }
+
+phases:
+  P0: "Fork, isolation, harness"
+  P1: "Engine skeleton"
+  P2: "Research and debate"
+  P3: "Build loop"
+  P4: "Evaluate and ship"
+  P5: "Benchmark and UX"
+  P6: "Hardening"
+
+tasks:
+  # ───────────────────────────── P0 ─────────────────────────────
+  - id: P0-01
+    title: Fork bootstrap, remotes, docs import, dev sandbox, remove upstream .opencode
+    phase: P0
+    status: todo
+    agent: claude
+    depends_on: []
+    paths: [".opencode/**", ".autogit/**", "docs/autogit/**", "script/dev-sandbox.sh", ".gitignore", "package.json", "AGENTS.md", ".github/pull_request_template.md"]
+    acceptance:
+      - Private repo <owner>/autogit exists; remotes origin (fork) and upstream (anomalyco/opencode); main pushed
+      - docs/autogit/ contains the handoff package; state/ ledger initialised; UPSTREAM.md records the pinned SHA
+      - Upstream .opencode/ deleted; .autogit/ created (empty agents/commands dirs with README)
+      - script/dev-sandbox.sh per ISOLATION_SPEC §7; .sandbox/ gitignored; root dev:live and dev:vite:live removed; dev:sandbox added
+      - AGENTS.md has an appended "AutoGIT" section with AGENT_PROTOCOL §2 golden rules and links
+      - PR template from docs/autogit/templates/PR.md installed
+      - .gitignore covers .sandbox/, bench-results/, .agent-log.txt, bench caches; bench/hidden/** kept out of any public mirror (documented)
+    tests:
+      - "Manual: `script/dev-sandbox.sh env | grep -c '^OPENCODE'` prints the expected sandbox vars only"
+      - "Manual: owner's installed opencode can `opencode run --dir <fork> \"say hi\"` without the @opencode/plugin error"
+
+  - id: P0-02
+    title: Isolation guard suite (written first, ratcheted)
+    phase: P0
+    status: todo
+    agent: claude
+    depends_on: [P0-01]
+    paths: ["script/check-isolation.ts", "script/isolation-allowlist.txt", "packages/util/test/isolation.test.ts", "packages/cli/test/isolation*.test.ts", "packages/core/test/isolation.test.ts", ".github/workflows/isolation.yml"]
+    acceptance:
+      - Static check (ISOLATION_SPEC §8.3) implemented; allowlist initially lists every current violation with its I-number
+      - CI fails if a violation not in the allowlist appears, or if an allowlist entry no longer matches (forces removal when fixed)
+      - Unit guards U1–U11 written; those not yet satisfiable are marked expected-failing with the I-number that will fix them
+      - Black-box sentinel test (ISOLATION_SPEC §8.2) implemented using `autogit debug paths`, `autogit debug config`, serve start/stop; expected-failing until P0-07
+    tests: ["The suite itself; demonstrate each guard fails on the unpatched code (RED evidence)"]
+
+  - id: P0-03
+    title: Identity module, global paths, DB name, logs, skill stamp, fail-closed path assertion
+    phase: P0
+    status: todo
+    agent: any
+    depends_on: [P0-02]
+    paths: ["packages/util/src/identity.ts", "packages/util/src/global.ts", "packages/util/src/global-roots*.ts", "packages/util/src/observability/logging.ts", "packages/cli/src/database-path.ts", "packages/core/src/skill/discovery.ts", "docs/autogit/UPSTREAM_DIFF.md"]
+    acceptance: ["ISOLATION_SPEC I-01, I-02, I-03, I-04, I-05, I-23, I-26 done", "U1, U2, U3 green; allowlist entries removed"]
+    tests: ["U1", "U2", "U3"]
+
+  - id: P0-04
+    title: Config discovery, project dir, TUI/plugin dirs, plan dir, compat flags
+    phase: P0
+    status: todo
+    agent: any
+    depends_on: [P0-03]
+    paths: ["packages/core/src/config/discovery.ts", "packages/core/src/config.ts", "packages/cli/src/commands/handlers/mcp/add.ts", "packages/tui/src/util/config-directories.ts", "packages/tui/src/plugin/discovery.ts", "packages/core/src/plugin/source-directory.ts", "packages/core/src/plugin/plan.ts", "packages/schema/src/config.ts"]
+    acceptance: ["I-06 … I-11 done", "compat.claude / compat.agents config keys default false and documented", "U4, U5 green"]
+    tests: ["U4", "U5"]
+
+  - id: P0-05
+    title: Env shim (strip OPENCODE_*, map AUTOGIT_*) and shell tool env
+    phase: P0
+    status: todo
+    agent: claude
+    depends_on: [P0-03]
+    paths: ["packages/cli/src/env-shim.ts", "packages/cli/src/index.ts", "packages/cli/bin/**", "packages/core/src/tool/plugin/shell.ts", "docs/autogit/adr/0002-env-shim.md"]
+    acceptance: ["I-19, I-20 done", "shim scrubs once and sets AUTOGIT_ENV_SCRUBBED so internal child IPC (OPENCODE_PASSWORD lease, OPENCODE_PTY_HANDOFF) survives", "fork-created shells and sandboxes drop OPENCODE_*, AUTOGIT_*, and the marker", "ADR-0002 accepted", "U9 green"]
+    tests: ["U9"]
+
+  - id: P0-06
+    title: Service, client fallback, ports, CORS, protocol literals
+    phase: P0
+    status: todo
+    agent: any
+    depends_on: [P0-03]
+    paths: ["packages/client/src/effect/service.ts", "packages/client/src/promise/service.ts", "packages/client/src/pty-handoff.ts", "packages/cli/src/services/service-config.ts", "packages/cli/src/services/standalone.ts", "packages/cli/src/services/server-connection.ts", "packages/server/src/auth.ts", "packages/server/src/process.ts", "packages/server/src/cors.ts", "packages/server/src/location.ts", "packages/protocol/src/groups/pty.ts", "packages/client/src/solid/**"]
+    acceptance: ["I-12, I-13, I-24, I-25 done", "client regenerated per AGENTS.md if protocol changed", "U6, U10, U11 green"]
+    tests: ["U6", "U10", "U11"]
+
+  - id: P0-07
+    title: Updater, uninstall, install script, retained image, binary name
+    phase: P0
+    status: todo
+    agent: any
+    depends_on: [P0-03]
+    paths: ["packages/cli/src/services/updater.ts", "packages/cli/src/services/retained-image.ts", "packages/cli/src/commands/handlers/uninstall.ts", "packages/cli/src/commands/handlers/upgrade.ts", "packages/cli/package.json", "packages/cli/script/**", "install"]
+    acceptance: ["I-14 … I-17, I-22, I-29 done", "`autogit` binary builds; `autogit --version` works", "uninstall exercised only against a temp HOME in tests", "U7, U8 green", "black-box sentinel test green"]
+    tests: ["U7", "U8", "isolation e2e"]
+
+  - id: P0-08
+    title: Plugin loading spike — server mode and SDK mode (ADR)
+    phase: P0
+    status: todo
+    agent: claude
+    depends_on: [P0-03]
+    paths: ["packages/autogit/**", "docs/autogit/adr/0001-plugin-loading.md", "packages/core/src/plugin/internal.ts", "packages/cli/src/server-process.ts"]
+    acceptance:
+      - "@autogit/pipeline package scaffold with a plugin that registers `/autogit-ping` command and `autogit_ping` tool"
+      - Loaded by default in server mode (TUI shows the command) and via OpenCode.create({ plugins }) in a test
+      - "Spike answers recorded in ADR-0001: loading mechanism; whether ctx.session.wait/get give enough to detect completion and failure; whether create({id}) and prompt({id}) idempotency works from a plugin; RPC callable from CLI"
+    tests: ["SDK-mode test proving the tool is callable by a scripted session (or a direct tool call)"]
+
+  - id: P0-09
+    title: CI workflows
+    phase: P0
+    status: todo
+    agent: any
+    depends_on: [P0-02]
+    paths: [".github/workflows/**"]
+    acceptance: ["Jobs check, test, isolation, ledger-guard per AGENT_PROTOCOL §4.5 (sandbox/replay/bench jobs stubbed, enabled in later phases)", "Required checks configured on main"]
+    tests: ["A PR that violates isolation is red; a clean PR is green"]
+
+  - id: P0-10
+    title: autogit doctor
+    phase: P0
+    status: todo
+    agent: any
+    depends_on: [P0-07]
+    paths: ["packages/cli/src/commands/handlers/doctor.ts", "packages/cli/src/commands/commands.ts"]
+    acceptance: ["Prints resolved paths, env prefix, service port; checks uv, python3>=3.11, git, gh auth, bwrap/docker; runs live isolation checks; non-zero exit on violation"]
+    tests: ["Unit tests for each check with fake probes"]
+
+  - id: P0-11
+    title: Phase 0 exit — owner acceptance and tag v0.0.0
+    phase: P0
+    status: todo
+    agent: claude
+    depends_on: [P0-04, P0-05, P0-06, P0-07, P0-08, P0-09, P0-10, P0-12]
+    paths: ["docs/autogit/state/**"]
+    acceptance: ["PRD §20 P0 exit criteria met", "ISOLATION_SPEC §8.5 manual check passes on the owner's machine", "Allowlist empty except justified entries", "Tag v0.0.0"]
+    tests: ["Full CI on main"]
+
+  # ───────────────────────────── P1 ─────────────────────────────
+  - id: P1-01
+    title: Pipeline config — schema, discovery, merge, JSON Schema, `pipeline config --print`
+    phase: P1
+    status: todo
+    agent: any
+    depends_on: [P0-08]
+    paths: ["packages/autogit/src/config/**", "packages/autogit/schema/**", "packages/autogit/test/config/**"]
+    acceptance: ["PRD §13 schema with defaults", "global + project .autogit/pipeline.jsonc + --config + AUTOGIT_PIPELINE_CONFIG_CONTENT precedence", "resolved config carries source per key", "JSON Schema generated and checked in CI"]
+    tests: ["precedence table tests", "invalid config errors are actionable"]
+
+  - id: P1-02
+    title: Scripted model spike + test harness (ADR)
+    phase: P1
+    status: todo
+    agent: claude
+    depends_on: [P0-08]
+    paths: ["packages/autogit/test/support/scripted-model/**", "docs/autogit/adr/0003-scripted-model.md"]
+    acceptance: ["A test provider returns scripted tool calls per (agent, turn) from fixture files", "A session using it calls a tool and ends", "ADR-0003 records the mechanism and fallbacks (simulation package / cassettes)"]
+    tests: ["Harness self-test"]
+
+  - id: P1-03
+    title: Artifact schemas and fixtures
+    phase: P1
+    status: todo
+    agent: opencode
+    depends_on: [P0-08]
+    paths: ["packages/autogit/src/artifacts/**", "packages/autogit/test/artifacts/**", "packages/autogit/test/fixtures/artifacts/**"]
+    acceptance: ["Every artifact in PRD §8 as Effect Schema", "valid + invalid fixtures per artifact", "branded IDs (REQ-###, proposal IDs)"]
+    tests: ["decode/encode round-trip; invalid fixtures rejected with field paths"]
+
+  - id: P1-04
+    title: Run store — events.jsonl, fold, atomic snapshot, KV index
+    phase: P1
+    status: todo
+    agent: opencode
+    depends_on: [P1-03]
+    paths: ["packages/autogit/src/engine/run-store.ts", "packages/autogit/src/engine/events.ts", "packages/autogit/test/engine/run-store*.test.ts"]
+    acceptance: ["Event types per PRD §6.5.4", "append is durable (fsync) and ordered", "snapshot written atomically", "fold(events) == snapshot property test", "torn last line tolerated on read", "run dir layout per PRD §6.4"]
+    tests: ["property test with random event sequences", "crash simulation: truncated file"]
+
+  - id: P1-05
+    title: Host adapter over plugin ctx + fake host
+    phase: P1
+    status: todo
+    agent: claude
+    depends_on: [P0-08]
+    paths: ["packages/autogit/src/host/**", "packages/autogit/test/host/**"]
+    acceptance: ["AutogitHost interface per PRD §6.6", "ctx-backed implementation", "in-memory fake for unit tests", "every core-service use (if any) has an ADR"]
+    tests: ["contract tests run against both fake and real (embedded SDK) hosts"]
+
+  - id: P1-06
+    title: Submit tools generator with semantic checks
+    phase: P1
+    status: todo
+    agent: opencode
+    depends_on: [P1-03, P1-04, P1-05]
+    paths: ["packages/autogit/src/tools/submit.ts", "packages/autogit/test/tools/submit*.test.ts"]
+    acceptance: ["One tool per artifact type with the canonical names in PRD §9", "resolves run/node/attempt/key from session metadata", "schema + semantic validation; actionable ToolFailure messages", "writes artifact + node.submitted event", "duplicate submission for the same attempt is rejected"]
+    tests: ["valid/invalid submissions", "wrong session (no metadata) rejected"]
+
+  - id: P1-07
+    title: Executor — agent-node protocol, fanout, timeouts, nudges, model fallback
+    phase: P1
+    status: todo
+    agent: claude
+    depends_on: [P1-02, P1-04, P1-05, P1-06]
+    paths: ["packages/autogit/src/engine/executor.ts", "packages/autogit/src/policy/**", "packages/autogit/test/engine/executor*.test.ts"]
+    acceptance: ["PRD §6.5.2 steps 1–6", "write-ahead IDs", "fanout with minSuccessful", "profile resolution with availability, deny list, freeOnly", "outcomes: succeeded, timeout, no_submission, provider_error, interrupted (order per PRD §6.5.2 step 5)"]
+    tests: ["scripted-model tests for each outcome", "fallback picks next model", "nudge limit honoured"]
+
+  - id: P1-08
+    title: Routers, gates, budgets, signatures (pure)
+    phase: P1
+    status: todo
+    agent: agy
+    depends_on: [P1-03]
+    paths: ["packages/autogit/src/engine/routers.ts", "packages/autogit/src/engine/gates.ts", "packages/autogit/src/engine/budget.ts", "packages/autogit/src/engine/signature.ts", "packages/autogit/test/engine/routers*.test.ts", "packages/autogit/test/engine/gates*.test.ts"]
+    acceptance: ["Every row of PRD §7.3 and clause of §7.4 implemented", "budget-exhausted definition per §6.5.3 (null limits never trigger)", "budget exhaustion never routes to publish", "stagnation, signature, plan-hash, and visit caps per §6.5.3"]
+    tests: ["one named test per router row and gate clause (positive and negative)"]
+
+  - id: P1-09
+    title: Engine supervisor — start, resume-on-start, pause, cancel, progress messages
+    phase: P1
+    status: todo
+    agent: claude
+    depends_on: [P1-07, P1-08]
+    paths: ["packages/autogit/src/engine/supervisor.ts", "packages/autogit/src/engine/graph.ts", "packages/autogit/src/surface/progress.ts", "packages/autogit/test/engine/supervisor*.test.ts"]
+    acceptance: ["graph table drives execution", "runs with status running resume on plugin start", "cancel interrupts child sessions", "progress posted as synthetic messages with resume:false"]
+    tests: ["scripted E2E start → done", "pause/resume", "cancel"]
+
+  - id: P1-10
+    title: Nodes intake, requirements, architect, minimal package (local)
+    phase: P1
+    status: todo
+    agent: opencode
+    depends_on: [P1-09]
+    paths: ["packages/autogit/src/nodes/intake.ts", "packages/autogit/src/nodes/requirements.ts", "packages/autogit/src/nodes/architect.ts", "packages/autogit/src/nodes/package.ts", "packages/autogit/src/agents/autogit-requirements.md", "packages/autogit/src/agents/autogit-architect.md", "packages/autogit/test/nodes/intake*", "packages/autogit/test/nodes/requirements*", "packages/autogit/test/nodes/architect*", "packages/autogit/test/nodes/package*"]
+    acceptance: ["PRD §7.2 rows 1, 2, 10 (checks included), 18 (local only, no publish)", "arXiv metadata via fixture (real tool arrives in P2-01)", "temporary graph intake → requirements → architect → package selected by a test-only graph option; removed in P2-09"]
+    tests: ["scripted E2E produces RUN_REPORT.md and a tagged workspace commit"]
+
+  - id: P1-11
+    title: Surfaces — slash commands, RPC, CLI pipeline subcommands
+    phase: P1
+    status: todo
+    agent: any
+    depends_on: [P1-09]
+    paths: ["packages/autogit/src/surface/commands.ts", "packages/autogit/src/surface/rpc.ts", "packages/autogit/src/surface/rpc-definition.ts", "packages/autogit/src/agents/autogit.md", "packages/autogit/src/tools/autogit-status.ts", "packages/cli/src/commands/handlers/pipeline/**", "packages/cli/src/commands/commands.ts"]
+    acceptance: ["PRD §14.1–§14.3", "exit codes and --json event stream", "inspect shows timeline with usage", "visible primary agent `autogit` (PRD §10) with an `autogit_status` tool backed by the RPC"]
+    tests: ["CLI tests against an embedded host", "RPC contract tests"]
+
+  - id: P1-12
+    title: Crash/resume E2E
+    phase: P1
+    status: todo
+    agent: claude
+    depends_on: [P1-10, P1-11]
+    paths: ["packages/autogit/test/e2e/resume*.test.ts"]
+    acceptance: ["Parametrized: kill the host process at each node boundary and mid-node; resume completes", "no duplicate sessions (by ID), no duplicate commits, events fold matches"]
+    tests: ["the E2E itself"]
+
+  - id: P1-13
+    title: Agent definitions lint
+    phase: P1
+    status: todo
+    agent: agy
+    depends_on: [P1-06]
+    paths: ["packages/autogit/test/agents/lint.test.ts"]
+    acceptance: ["data-driven over PRD §9 canonical submit table: every agent file present parses and may call only its own submit tool", "agents not yet created are listed as pending with their owning task ID and do not fail the test", "external_directory deny for all agents", "acceptance-test edit deny checked for coder/fixer once those files exist"]
+    tests: ["the lint test"]
+
+  - id: P1-14
+    title: RPC client/SDK call shape — CLI and embedded host call plugin RPC
+    phase: P1
+    status: todo
+    agent: claude
+    depends_on: [P1-11]
+    paths: ["packages/autogit/src/surface/client.ts", "packages/autogit/test/surface/rpc-client*.test.ts", "docs/autogit/adr/0004-rpc-client.md"]
+    acceptance: ["One typed helper used by the CLI (server connection) and by embedded hosts (OpenCode.create) to call autogit.run.* and subscribe to autogit.run.event", "Client regenerated per AGENTS.md if protocol changes were needed", "PRD §14.4 snippet updated to the real call shape", "ADR-0004"]
+    tests: ["contract test against an embedded host", "CLI test against a sandboxed server"]
+
+  # ───────────────────────────── P2 ─────────────────────────────
+  - { id: P2-01, title: "arXiv tools (search, fetch, rate limit, Atom parser, cache, pdftotext)", phase: P2, status: todo, agent: opencode, depends_on: [P1-09], paths: ["packages/autogit/src/tools/arxiv*.ts", "packages/autogit/test/tools/arxiv*"], acceptance: ["≥3 s spacing, single connection", "versioned IDs", "fixtures from recorded Atom XML", "text extraction optional with flag"], tests: ["parser fixtures incl. old-style IDs (hep-th/9910001)", "rate limiter timing with fake clock"] }
+  - { id: P2-02, title: "github_search tool", phase: P2, status: todo, agent: agy, depends_on: [P1-09], paths: ["packages/autogit/src/tools/github-search.ts", "packages/autogit/test/tools/github*"], acceptance: ["gh api or REST; token from credential store; rate-limit aware"], tests: ["cassette-based tests"] }
+  - { id: P2-03, title: "research node + researcher agent + citation verification", phase: P2, status: todo, agent: opencode, depends_on: [P2-01, P2-02], paths: ["packages/autogit/src/nodes/research.ts", "packages/autogit/src/agents/autogit-researcher.md", "packages/autogit/test/nodes/research*"], acceptance: ["PRD §7.2 row 3", "unverifiable arXiv IDs rejected by submit", "skippable"], tests: ["scripted E2E", "submit rejects fake ID"] }
+  - { id: P2-04, title: "panel node + default panel", phase: P2, status: todo, agent: agy, depends_on: [P1-09], paths: ["packages/autogit/src/nodes/panel.ts", "packages/autogit/src/agents/autogit-panel-chair.md"], acceptance: ["PRD §7.2 row 4"], tests: ["size bounds; required roles"] }
+  - { id: P2-05, title: "framing node (must cite research)", phase: P2, status: todo, agent: agy, depends_on: [P2-03], paths: ["packages/autogit/src/nodes/framing.ts", "packages/autogit/src/agents/autogit-framer.md"], acceptance: ["PRD §7.2 row 5; fixes AS_IS P3"], tests: ["submit rejects zero citations when research ran"] }
+  - { id: P2-06, title: "propose + critique fanout with revision semantics", phase: P2, status: todo, agent: claude, depends_on: [P2-04, P2-05], paths: ["packages/autogit/src/nodes/propose.ts", "packages/autogit/src/nodes/critique.ts", "packages/autogit/src/agents/autogit-proposer.md", "packages/autogit/src/agents/autogit-critic.md"], acceptance: ["PRD §7.2 rows 6–7", "round ≥2 revises own proposal using critiques", "no self-critique", "no duplicated rounds (AS_IS P4)"], tests: ["scripted 2-round debate"] }
+  - { id: P2-07, title: "consensus fn + router integration", phase: P2, status: todo, agent: agy, depends_on: [P2-06, P1-08], paths: ["packages/autogit/src/nodes/consensus.ts"], acceptance: ["PRD §7.2 row 8, §7.3"], tests: ["math table tests"] }
+  - { id: P2-08, title: "select node + deterministic fallback", phase: P2, status: todo, agent: opencode, depends_on: [P2-07], paths: ["packages/autogit/src/nodes/select.ts", "packages/autogit/src/agents/autogit-judge.md"], acceptance: ["PRD §7.2 row 9; proposalId must exist"], tests: ["fallback when node fails"] }
+  - { id: P2-09, title: "Debate phase exit: scripted E2E + live smoke script", phase: P2, status: todo, agent: claude, depends_on: [P2-08], paths: ["packages/autogit/test/e2e/debate*", "script/live-smoke.sh"], acceptance: ["PRD §20 P2 exit criteria"], tests: ["E2E"] }
+
+  # ───────────────────────────── P3 ─────────────────────────────
+  - { id: P3-01, title: "Workspace manager (git init/commit/tag/reset, AGENTS.md template)", phase: P3, status: todo, agent: opencode, depends_on: [P1-09], paths: ["packages/autogit/src/engine/workspace.ts"], acceptance: ["deterministic commit messages autogit(<node>#<attempt>)", "bestSha tracking and reset"], tests: ["temp repo tests"] }
+  - { id: P3-02, title: "Sandbox env cache (uv) + process runner", phase: P3, status: todo, agent: claude, depends_on: [P1-09], paths: ["packages/autogit/src/sandbox/env.ts", "packages/autogit/src/sandbox/process.ts"], acceptance: ["PRD §11.1, §11.2 process backend", "env allowlist strips tokens and OPENCODE_/AUTOGIT_ vars", "timeouts and output caps"], tests: ["real uv/python integration tests"] }
+  - { id: P3-03, title: "bwrap backend and network policy (docker is stretch)", phase: P3, status: todo, agent: claude, depends_on: [P3-02], paths: ["packages/autogit/src/sandbox/bwrap.ts"], acceptance: ["network off at run time", "writes limited to workspace"], tests: ["escape attempts fail (write outside, network)"] }
+  - { id: P3-04, title: "JUnit parser + req marker plugin", phase: P3, status: todo, agent: agy, depends_on: [P3-02], paths: ["packages/autogit/src/sandbox/junit.ts", "packages/autogit/src/sandbox/pytest-plugin/**"], acceptance: ["map @pytest.mark.req to REQ IDs", "collection errors surfaced"], tests: ["fixture XML files"] }
+  - { id: P3-05, title: "Static detectors", phase: P3, status: todo, agent: opencode, depends_on: [P3-02], paths: ["packages/autogit/src/sandbox/detectors/**"], acceptance: ["PRD §11.3 step 2 list, each with fixtures"], tests: ["positive/negative fixture per detector"] }
+  - { id: P3-06, title: "Entry-point runner (cli/server)", phase: P3, status: todo, agent: agy, depends_on: [P3-02], paths: ["packages/autogit/src/sandbox/entry.ts"], acceptance: ["timeout = failure unless server", "output heuristics from AS_IS"], tests: ["sample projects"] }
+  - { id: P3-07, title: "verify node + VerificationReport + signature", phase: P3, status: todo, agent: claude, depends_on: [P3-04, P3-05, P3-06], paths: ["packages/autogit/src/nodes/verify.ts"], acceptance: ["PRD §7.2 row 14, §7.4 verdict"], tests: ["sample passing/failing workspaces"] }
+  - { id: P3-08, title: "sandbox_run / sandbox_tests / workspace_tree tools", phase: P3, status: todo, agent: opencode, depends_on: [P3-07], paths: ["packages/autogit/src/tools/sandbox*.ts", "packages/autogit/src/tools/workspace-tree.ts"], acceptance: ["shared backend with verify"], tests: ["tool tests"] }
+  - { id: P3-09, title: "test_author node + red-check + freeze", phase: P3, status: todo, agent: claude, depends_on: [P3-08, P3-01], paths: ["packages/autogit/src/nodes/test-author.ts", "packages/autogit/src/engine/stubs.ts", "packages/autogit/src/agents/autogit-test-author.md"], acceptance: ["PRD §7.2 row 11", "engine writes interface stubs from ArchitectureSpec exports before the agent runs", "red check accepts only assertion/NotImplementedError failures", "vacuous all-green suite rejected", "amendment mode (from diagnose amend_tests) edits only the cited tests and never contract-derived tests"], tests: ["scripted E2E"] }
+  - { id: P3-10, title: "implement node + coder agent", phase: P3, status: todo, agent: claude, depends_on: [P3-09], paths: ["packages/autogit/src/nodes/implement.ts", "packages/autogit/src/agents/autogit-coder.md"], acceptance: ["PRD §7.2 row 12; acceptance tests not editable"], tests: ["permission test: edit of tests/acceptance denied"] }
+  - { id: P3-11, title: "review node + review-mode fix routing", phase: P3, status: todo, agent: opencode, depends_on: [P3-10], paths: ["packages/autogit/src/nodes/review.ts", "packages/autogit/src/agents/autogit-reviewer.md"], acceptance: ["PRD §7.2 row 13"], tests: ["scripted"] }
+  - { id: P3-12, title: "diagnose node + plan dedup/escalation", phase: P3, status: todo, agent: claude, depends_on: [P3-07], paths: ["packages/autogit/src/nodes/diagnose.ts", "packages/autogit/src/agents/autogit-strategist.md"], acceptance: ["PRD §7.2 row 15 incl. amend_tests rules and §7.3 diagnose router rows"], tests: ["duplicate plan rejected unless strategy changes", "amend_tests capped by loop.maxTestAmendments"] }
+  - { id: P3-13, title: "fix node + 4 deterministic pre-fixers", phase: P3, status: todo, agent: opencode, depends_on: [P3-12], paths: ["packages/autogit/src/nodes/fix.ts", "packages/autogit/src/sandbox/pre-fixers/**", "packages/autogit/src/agents/autogit-fixer.md"], acceptance: ["PRD §7.2 row 16, §11.4"], tests: ["before/after fixtures per pre-fixer"] }
+  - { id: P3-14, title: "Stagnation + bestSha rollback integration", phase: P3, status: todo, agent: claude, depends_on: [P3-13], paths: ["packages/autogit/test/e2e/loop*"], acceptance: ["PRD §6.5.3"], tests: ["scripted regressions and repeats"] }
+  - { id: P3-15, title: "Replay E2E (record t0 cassettes once, replay in CI)", phase: P3, status: todo, agent: claude, depends_on: [P3-14, P3-16], paths: ["bench/cassettes/t0/**", ".github/workflows/replay.yml"], acceptance: ["replay job green and deterministic"], tests: ["CI job"] }
+  - { id: P3-16, title: "Minimal t0 runner for the P3 exit criterion", phase: P3, status: todo, agent: opencode, depends_on: [P3-14, P3-17], paths: ["packages/autogit-bench/src/minimal/**"], acceptance: ["runs t0 live and grades hidden tests"], tests: ["dry run on reference solutions"] }
+
+  - { id: P3-17, title: "t0 dataset: manifest, hidden tests, private reference solutions", phase: P3, status: todo, agent: any, depends_on: [P1-03], paths: ["bench/datasets/t0/**", "bench/hidden/AGB-T0-*/**", "bench/reference/AGB-T0-*/**", "bench/.gitignore"], acceptance: ["BENCHMARK_SPEC §3–§4 t0 rows", "reference solutions pass hidden tests", "hidden tests reviewed by a second model"], tests: ["validate script on t0"] }
+
+  # ───────────────────────────── P4 ─────────────────────────────
+  - { id: P4-01, title: "evaluate node (two judges) + deterministic aggregation", phase: P4, status: todo, agent: claude, depends_on: [P3-14], paths: ["packages/autogit/src/nodes/evaluate.ts", "packages/autogit/src/agents/autogit-quality-judge.md", "packages/autogit/src/agents/autogit-goal-judge.md"], acceptance: ["PRD §7.2 row 17, §7.4 scoring and caps"], tests: ["aggregation tables"] }
+  - { id: P4-02, title: "Publish gate + secret scan", phase: P4, status: todo, agent: agy, depends_on: [P4-01, P1-08], paths: ["packages/autogit/src/engine/gates.ts", "packages/autogit/src/sandbox/secrets.ts"], acceptance: ["PRD §7.4 publish gate, §16"], tests: ["planted secrets detected"] }
+  - { id: P4-03, title: "package node (README/LICENSE/.gitignore, cleanup, tag, export, RUN_REPORT)", phase: P4, status: todo, agent: opencode, depends_on: [P4-02, P1-10], paths: ["packages/autogit/src/nodes/package.ts", "packages/autogit/src/surface/report.ts"], acceptance: ["PRD §7.2 row 18, §15", "secret scan invoked before the final commit", ".gitignore template for generated Python projects (.env*, __pycache__/, *.pyc, .venv/, .pytest_cache/)"], tests: ["report snapshot tests", "planted secret blocks packaging"] }
+  - { id: P4-04, title: "publish node (gh/REST), approval, private default", phase: P4, status: todo, agent: claude, depends_on: [P4-03], paths: ["packages/autogit/src/nodes/publish.ts"], acceptance: ["PRD §7.2 row 19", "approval via permission ask", "collision check"], tests: ["cassette tests; denial path"] }
+  - { id: P4-05, title: "Paper mode end to end", phase: P4, status: todo, agent: opencode, depends_on: [P4-03, P2-01, P1-10], paths: ["packages/autogit/src/nodes/intake.ts", "packages/autogit/src/nodes/requirements.ts"], acceptance: ["PRD §7.5"], tests: ["scripted paper run"] }
+  - { id: P4-06, title: "Discovery mode + scout node/agent", phase: P4, status: todo, priority: should, agent: agy, depends_on: [P4-05], paths: ["packages/autogit/src/nodes/scout.ts", "packages/autogit/src/agents/autogit-scout.md"], acceptance: ["chooses from candidate snapshot"], tests: ["scripted"] }
+  - { id: P4-07, title: "Lessons memory (signature → successful fix) injected into diagnose/fix", phase: P4, status: todo, priority: should, agent: opencode, depends_on: [P3-13], paths: ["packages/autogit/src/engine/lessons.ts"], acceptance: ["KV-backed append-only log; lookup by exact signature and failure category only (no ranking model); capped size"], tests: ["unit"] }
+  - { id: P4-08, title: "freeOnly policy + auth import --from-opencode (read-only)", phase: P4, status: todo, agent: claude, depends_on: [P1-07, P0-07], paths: ["packages/autogit/src/policy/free-only.ts", "packages/cli/src/commands/handlers/auth/import-opencode.ts"], acceptance: ["PRD §12, ISOLATION_SPEC §6"], tests: ["import test reads only auth.json, writes nothing under opencode paths"] }
+
+  # ───────────────────────────── P5 ─────────────────────────────
+  - { id: P5-01, title: "Bench datasets t1–t3: manifests, fetch/validate, lock files, hidden tests, reference solutions, rubrics", phase: P5, status: todo, agent: any, depends_on: [P3-17], paths: ["bench/datasets/t1/**", "bench/datasets/t2/**", "bench/datasets/t3/**", "bench/hidden/AGB-T[123]-*/**", "bench/reference/AGB-T[123]-*/**", "bench/rubrics/**", "packages/autogit-bench/src/dataset/**"], acceptance: ["BENCHMARK_SPEC §3–§5", "fetch verifies expectedTitle for every arXiv ID", "reference solutions pass hidden tests", "hidden tests reviewed by a second model", "bench/hidden and bench/reference excluded from any public mirror"], tests: ["bench validate"] }
+  - { id: P5-02, title: "Bench harness: workers, credentials snapshot, grading, judges, metrics", phase: P5, status: todo, agent: claude, depends_on: [P5-01, P4-03, P3-16], paths: ["packages/autogit-bench/src/cli.ts", "packages/autogit-bench/src/worker.ts", "packages/autogit-bench/src/grade.ts", "packages/autogit-bench/src/metrics/**"], acceptance: ["BENCHMARK_SPEC §6–§7"], tests: ["grading on reference solutions = 100% hidden pass"] }
+  - { id: P5-03, title: "Reports, compare, baselines, regression gates", phase: P5, status: todo, agent: opencode, depends_on: [P5-02], paths: ["packages/autogit-bench/src/report/**", "bench/baselines/**"], acceptance: ["BENCHMARK_SPEC §8–§9"], tests: ["compare on synthetic results"] }
+  - { id: P5-04, title: "Nightly/weekly bench CI with cost cap", phase: P5, status: todo, agent: any, depends_on: [P5-03], paths: [".github/workflows/bench-nightly.yml"], acceptance: ["AGENT_PROTOCOL §4.5", "provider credentials as repository secrets documented in the guide", "harness-side cost cap enforced"], tests: ["manual dispatch run"] }
+  - { id: P5-05, title: "TUI pipeline progress panel + storybook story", phase: P5, status: todo, agent: claude, depends_on: [P1-11], paths: ["packages/tui/src/feature-plugins/autogit/**", "packages/tui/src/feature-plugins/system/storybook/**"], acceptance: ["AGENTS.md TUI story rules"], tests: ["story fixtures"] }
+  - { id: P5-06, title: "(Optional) web/desktop gui-extension", phase: P5, status: todo, priority: stretch, agent: any, depends_on: [P5-05], paths: ["packages/gui-extensions/src/autogit/**"], acceptance: ["gui-extensions README rules"], tests: ["extension tests"] }
+
+  # ───────────────────────────── P6 ─────────────────────────────
+  - { id: P6-01, title: "Upstream sync playbook + manually dispatched sync workflow", phase: P6, status: todo, agent: claude, depends_on: [P0-11], paths: [".github/workflows/upstream-sync.yml", "docs/autogit/UPSTREAM.md"], acceptance: ["two clean on-demand syncs merged (before a phase exit and before release)"], tests: ["sync PR CI green"] }
+  - { id: P6-02, title: "Performance: parallel env warmup, cache GC", phase: P6, status: todo, priority: stretch, agent: opencode, depends_on: [P3-02], paths: ["packages/autogit/src/sandbox/env.ts"], acceptance: ["t0 median wall clock reduced vs baseline"], tests: ["bench compare"] }
+  - { id: P6-03, title: "User guide and config reference", phase: P6, status: todo, agent: agy, depends_on: [P4-04], paths: ["docs/autogit/guide/**"], acceptance: ["covers install, config, runs, bench, isolation"], tests: ["doc examples executed in CI"] }
+  - { id: P6-04, title: "Release v1.0.0", phase: P6, status: todo, agent: claude, depends_on: [P6-01, P6-03, P5-04], paths: ["docs/autogit/state/**"], acceptance: ["PRD §20 P6 exit criteria"], tests: ["full CI + bench t0/t1"] }
+  - { id: P0-12, title: "script/ledger-status.ts — generate STATUS.md from tasks.yaml + gh pr list; tasks.yaml schema validator used by ledger-guard", phase: P0, status: todo, agent: agy, depends_on: [P0-01], paths: ["script/ledger-status.ts"], acceptance: ["deterministic output; lists blocked tasks first", "validator enforces status enum, transitions, owner/branch/pr consistency, no overlapping paths among in_progress tasks"], tests: ["fixture ledgers (valid and invalid)"] }
