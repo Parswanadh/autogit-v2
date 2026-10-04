@@ -554,7 +554,7 @@ Credentials: the fork has its own credential store. `autogit auth import --from-
 
 ## 13. Configuration
 
-The fork's **core** config (`autogit.jsonc`) gains one block from ISOLATION_SPEC I-06: `"compat": { "claude": false, "agents": false }` (opt-in discovery of `.claude/` and `.agents/`). Everything below is the separate **pipeline** config.
+Discovery of `.claude/` and `.agents/` directories is opt-in through the environment (`AUTOGIT_COMPAT_CLAUDE=1`, `AUTOGIT_COMPAT_AGENTS=1`; ISOLATION_SPEC I-06), because it happens before any config file is read. Everything below is the separate **pipeline** config.
 
 File `pipeline.jsonc`, discovered in the fork's global config dir and in project `.autogit/` (project overrides global), plus `--config <file>` and `AUTOGIT_PIPELINE_CONFIG_CONTENT`. Validated by Effect Schema; JSON Schema generated to `packages/autogit/schema/pipeline.schema.json`. `autogit pipeline config --print` shows the resolved config with sources. The resolved config is snapshotted into the run (`run.config.resolved`) so resumes are reproducible.
 

@@ -22,7 +22,9 @@ tasks:
   - id: P0-01
     title: Fork bootstrap, remotes, docs import, dev sandbox, remove upstream .opencode
     phase: P0
-    status: todo
+    status: done
+    owner: claude-lead
+    branch: main
     agent: claude
     depends_on: []
     paths: [".opencode/**", ".autogit/**", "docs/autogit/**", "script/dev-sandbox.sh", ".gitignore", "package.json", "AGENTS.md", ".github/pull_request_template.md"]
@@ -41,7 +43,9 @@ tasks:
   - id: P0-02
     title: Isolation guard suite (written first, ratcheted)
     phase: P0
-    status: todo
+    status: done
+    owner: claude-lead
+    branch: main
     agent: claude
     depends_on: [P0-01]
     paths: ["script/check-isolation.ts", "script/isolation-allowlist.txt", "packages/util/test/isolation.test.ts", "packages/cli/test/isolation*.test.ts", "packages/core/test/isolation.test.ts", ".github/workflows/isolation.yml"]
@@ -55,7 +59,9 @@ tasks:
   - id: P0-03
     title: Identity module, global paths, DB name, logs, skill stamp, fail-closed path assertion
     phase: P0
-    status: todo
+    status: done
+    owner: claude-lead
+    branch: main
     agent: any
     depends_on: [P0-02]
     paths: ["packages/util/src/identity.ts", "packages/util/src/global.ts", "packages/util/src/global-roots*.ts", "packages/util/src/observability/logging.ts", "packages/cli/src/database-path.ts", "packages/core/src/skill/discovery.ts", "docs/autogit/UPSTREAM_DIFF.md"]
@@ -65,7 +71,9 @@ tasks:
   - id: P0-04
     title: Config discovery, project dir, TUI/plugin dirs, plan dir, compat flags
     phase: P0
-    status: todo
+    status: done
+    owner: claude-lead
+    branch: main
     agent: any
     depends_on: [P0-03]
     paths: ["packages/core/src/config/discovery.ts", "packages/core/src/config.ts", "packages/cli/src/commands/handlers/mcp/add.ts", "packages/tui/src/util/config-directories.ts", "packages/tui/src/plugin/discovery.ts", "packages/core/src/plugin/source-directory.ts", "packages/core/src/plugin/plan.ts", "packages/schema/src/config.ts"]
@@ -75,7 +83,9 @@ tasks:
   - id: P0-05
     title: Env shim (strip OPENCODE_*, map AUTOGIT_*) and shell tool env
     phase: P0
-    status: todo
+    status: done
+    owner: claude-lead
+    branch: main
     agent: claude
     depends_on: [P0-03]
     paths: ["packages/cli/src/env-shim.ts", "packages/cli/src/index.ts", "packages/cli/bin/**", "packages/core/src/tool/plugin/shell.ts", "docs/autogit/adr/0002-env-shim.md"]
@@ -85,7 +95,9 @@ tasks:
   - id: P0-06
     title: Service, client fallback, ports, CORS, protocol literals
     phase: P0
-    status: todo
+    status: done
+    owner: claude-lead
+    branch: main
     agent: any
     depends_on: [P0-03]
     paths: ["packages/client/src/effect/service.ts", "packages/client/src/promise/service.ts", "packages/client/src/pty-handoff.ts", "packages/cli/src/services/service-config.ts", "packages/cli/src/services/standalone.ts", "packages/cli/src/services/server-connection.ts", "packages/server/src/auth.ts", "packages/server/src/process.ts", "packages/server/src/cors.ts", "packages/server/src/location.ts", "packages/protocol/src/groups/pty.ts", "packages/client/src/solid/**"]
@@ -95,7 +107,9 @@ tasks:
   - id: P0-07
     title: Updater, uninstall, install script, retained image, binary name
     phase: P0
-    status: todo
+    status: done
+    owner: claude-lead
+    branch: main
     agent: any
     depends_on: [P0-03]
     paths: ["packages/cli/src/services/updater.ts", "packages/cli/src/services/retained-image.ts", "packages/cli/src/commands/handlers/uninstall.ts", "packages/cli/src/commands/handlers/upgrade.ts", "packages/cli/package.json", "packages/cli/script/**", "install"]
@@ -104,8 +118,11 @@ tasks:
 
   - id: P0-08
     title: Plugin loading spike — server mode and SDK mode (ADR)
+    notes: "Loading mechanism done (ADR-0001, plugin active in embedded hosts). The session wait/get, caller-ID idempotency, and CLI RPC questions moved to P1-05 and P1-14."
     phase: P0
-    status: todo
+    status: done
+    owner: claude-lead
+    branch: main
     agent: claude
     depends_on: [P0-03]
     paths: ["packages/autogit/**", "docs/autogit/adr/0001-plugin-loading.md", "packages/core/src/plugin/internal.ts", "packages/cli/src/server-process.ts"]
@@ -118,7 +135,9 @@ tasks:
   - id: P0-09
     title: CI workflows
     phase: P0
-    status: todo
+    status: done
+    owner: claude-lead
+    branch: main
     agent: any
     depends_on: [P0-02]
     paths: [".github/workflows/**"]
@@ -128,7 +147,9 @@ tasks:
   - id: P0-10
     title: autogit doctor
     phase: P0
-    status: todo
+    status: done
+    owner: claude-lead
+    branch: main
     agent: any
     depends_on: [P0-07]
     paths: ["packages/cli/src/commands/handlers/doctor.ts", "packages/cli/src/commands/commands.ts"]
@@ -138,7 +159,9 @@ tasks:
   - id: P0-11
     title: Phase 0 exit — owner acceptance and tag v0.0.0
     phase: P0
-    status: todo
+    status: review
+    owner: claude-lead
+    branch: main
     agent: claude
     depends_on: [P0-04, P0-05, P0-06, P0-07, P0-08, P0-09, P0-10, P0-12]
     paths: ["docs/autogit/state/**"]
@@ -193,7 +216,7 @@ tasks:
     agent: claude
     depends_on: [P0-08]
     paths: ["packages/autogit/src/host/**", "packages/autogit/test/host/**"]
-    acceptance: ["AutogitHost interface per PRD §6.6", "ctx-backed implementation", "in-memory fake for unit tests", "every core-service use (if any) has an ADR"]
+    acceptance: ["AutogitHost interface per PRD §6.6", "ctx-backed implementation", "in-memory fake for unit tests", "every core-service use (if any) has an ADR", "contract tests prove from a plugin: session.create with caller ID adopts on retry, session.prompt with caller message ID is idempotent, session.wait + session.get(outcome) distinguish succeeded/failed/interrupted (moved from P0-08)"]
     tests: ["contract tests run against both fake and real (embedded SDK) hosts"]
 
   - id: P1-06
@@ -340,4 +363,4 @@ tasks:
   - { id: P6-02, title: "Performance: parallel env warmup, cache GC", phase: P6, status: todo, priority: stretch, agent: opencode, depends_on: [P3-02], paths: ["packages/autogit/src/sandbox/env.ts"], acceptance: ["t0 median wall clock reduced vs baseline"], tests: ["bench compare"] }
   - { id: P6-03, title: "User guide and config reference", phase: P6, status: todo, agent: agy, depends_on: [P4-04], paths: ["docs/autogit/guide/**"], acceptance: ["covers install, config, runs, bench, isolation"], tests: ["doc examples executed in CI"] }
   - { id: P6-04, title: "Release v1.0.0", phase: P6, status: todo, agent: claude, depends_on: [P6-01, P6-03, P5-04], paths: ["docs/autogit/state/**"], acceptance: ["PRD §20 P6 exit criteria"], tests: ["full CI + bench t0/t1"] }
-  - { id: P0-12, title: "script/ledger-status.ts — generate STATUS.md from tasks.yaml + gh pr list; tasks.yaml schema validator used by ledger-guard", phase: P0, status: todo, agent: agy, depends_on: [P0-01], paths: ["script/ledger-status.ts"], acceptance: ["deterministic output; lists blocked tasks first", "validator enforces status enum, transitions, owner/branch/pr consistency, no overlapping paths among in_progress tasks"], tests: ["fixture ledgers (valid and invalid)"] }
+  - { id: P0-12, title: "script/ledger-status.ts — generate STATUS.md from tasks.yaml + gh pr list; tasks.yaml schema validator used by ledger-guard", phase: P0, status: done, agent: agy, depends_on: [P0-01], paths: ["script/ledger-status.ts"], acceptance: ["deterministic output; lists blocked tasks first", "validator enforces status enum, transitions, owner/branch/pr consistency, no overlapping paths among in_progress tasks"], tests: ["fixture ledgers (valid and invalid)"] }

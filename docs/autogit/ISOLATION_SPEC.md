@@ -31,6 +31,8 @@ Owner's live opencode state on this machine (for context, do not touch): `~/.con
 
 Not hazards (verified): no OS keychain/keyring use (credentials are in the app DB); no live mDNS advertisement in v2 runtime; `OPENCODE_SESSION_ID` is written for child shells but not read by v2 runtime code; the TUI reads Claude Code IDE lock files under `~/.claude/ide/` (`packages/tui/src/editor.ts`), read-only and unrelated to opencode state.
 
+The project-ID cache file `<repo>/.git/opencode` is only **read** by v2 (`packages/core/src/project.ts:258`; a test asserts it is never written), so the fork never modifies it.
+
 Do **not** rename outbound model-provider headers (`x-opencode-session-id`, `x-opencode-parent-session-id`, `x-opencode-project`, `x-opencode-session`, `x-opencode-client` in `packages/core/src/session/model-request.ts:266-274` and `packages/core/src/generate.ts:70`): gateway providers such as OpenCode Go may rely on them for session attribution. They carry no local state.
 
 ---
@@ -66,7 +68,7 @@ if (process.env.AUTOGIT_ENV_SCRUBBED !== "1") {
 
 Rules:
 - The shim MUST be the first import of `packages/cli/src/index.ts` and run inside the bin launcher (`packages/cli/bin/autogit.cjs`) before it spawns the compiled binary. Child processes inherit the marker, so variables the fork sets internally for its children survive.
-- Environments the fork creates for **user/agent shells and generated-project sandboxes** remove `AUTOGIT_ENV_SCRUBBED` and every `OPENCODE_*`/`AUTOGIT_*` variable, so a nested `autogit` (or the owner's `opencode`) launched from such a shell scrubs again.
+- **Agent shells** (`packages/core/src/tool/plugin/shell.ts`) drop every `OPENCODE*` variable and `AUTOGIT_ENV_SCRUBBED`, and get `AUTOGIT=1`, `AI_AGENT=autogit`, `AUTOGIT_SESSION_ID`; `AUTOGIT_*` settings are kept so a nested `autogit` honours them after re-scrubbing. **Generated-project sandboxes** (P3) additionally drop all `AUTOGIT_*` and credential variables.
 - Internal code keeps reading `OPENCODE_*` names unchanged; users and scripts set `AUTOGIT_*`.
 - `packages/core/src/tool/plugin/shell.ts:211-213` sets `AUTOGIT=1`, `AI_AGENT=autogit`, `AUTOGIT_SESSION_ID` instead (small edit) so generated-project shells cannot be mistaken for opencode.
 - Build-time defines (`OPENCODE_VERSION`, `OPENCODE_CHANNEL`, `OPENCODE_CLI_NAME`, `OPENCODE_ARTIFACT`) are compile constants, not env; set `OPENCODE_CLI_NAME` to `autogit` in `packages/cli/script/build.ts:15,153`.
@@ -85,7 +87,7 @@ Status column is for the implementing agent. "Test" names the guard that proves 
 | I-03 | `packages/util/src/global-roots.workerd.ts` | Caller passes `APP_NAME` | H1 | U1 |
 | I-04 | `packages/cli/src/database-path.ts:10` | `autogit.db` / `autogit-<channel>.db` | H2 | U2, B1 |
 | I-05 | `packages/core/src/database/v1-migration.bun.ts:705`, legacy-credentials migration `:39` | Leave logic; paths now resolve under `~/.local/share/autogit` (no files there). Add a test that both are no-ops on a fresh data dir | H2 | U3 |
-| I-06 | `packages/core/src/config/discovery.ts:11,41,66,68` | Names `autogit.json`/`autogit.jsonc`; project dir `.autogit`; `.claude` and `.agents` discovery (project and global) gated by `compat.claude`/`compat.agents`, default `false` | H3 | U4, B1 |
+| I-06 | `packages/core/src/config/discovery.ts:11,41,66,68` | Names `autogit.json`/`autogit.jsonc`; project dir `.autogit`; `.claude` and `.agents` discovery (project and global) opt-in via env `AUTOGIT_COMPAT_CLAUDE=1` / `AUTOGIT_COMPAT_AGENTS=1` (discovery runs before any config file is read, so a config key cannot control it). Core test preload enables both so upstream tests keep exercising the feature; the U4 guard disables them. **Done (P0-04).** | H3 | U4, B1 |
 | I-07 | `packages/core/src/config.ts:333` | Default written file `autogit.jsonc` | H3 | U4 |
 | I-08 | `packages/cli/src/commands/handlers/mcp/add.ts:41-46` | Candidates `autogit.json(c)`, `.autogit/…` | H3 | U4 |
 | I-09 | `packages/tui/src/util/config-directories.ts:5,12`, `packages/tui/src/plugin/discovery.ts:10` | `.autogit` | H3 | U4 |
@@ -104,10 +106,10 @@ Status column is for the implementing agent. "Test" names the guard that proves 
 | I-22 | `packages/cli/package.json:7-10`, `packages/cli/bin/opencode*.cjs`, `packages/cli/script/{build,publish}.ts` | `bin: { "autogit": "./bin/autogit.cjs" }`; binary name and CLI name `autogit`; package scope for published artifacts (if any) under the owner's scope | branding | S1 |
 | I-23 | `packages/util/src/observability/logging.ts:59-62` | `autogit*.log` | H13 | U1 |
 | I-24 | `packages/server/src/cors.ts:3,18` | Remove the `*.opencode.ai` allowance; only localhost, app schemes, and configured origins | H15 | U10 |
-| I-25 | H14 literals (auth username, cookie names, HMAC salt, local protocol headers `x-opencode-directory`/`x-opencode-ticket`, UAs, OTEL names, schema URL) | Derive from `APP_NAME`; local headers via a shared constant in `@opencode/protocol` (regenerate client per AGENTS.md). Outbound provider headers stay unchanged (§1 note) | H14 | U11 |
+| I-25 | **Deferred (cosmetic, no shared state; ports differ so cookies cannot collide).** User-facing `opencode service …` hints were fixed in P0-06. Remaining: H14 literals (auth username, cookie names, HMAC salt, local protocol headers `x-opencode-directory`/`x-opencode-ticket`, UAs, OTEL names, schema URL) | Derive from `APP_NAME`; local headers via a shared constant in `@opencode/protocol` (regenerate client per AGENTS.md). Outbound provider headers stay unchanged (§1 note) | H14 | U11 |
 | I-26 | `packages/core/src/skill/discovery.ts:122,172` | `.autogit-version` | H16 | U1 |
-| I-27 | Desktop identifiers; desktop SSH remote paths (`packages/gui-extensions/src/ssh/remote-cli.ts`, `bootstrap.ts` hardcode `~/.opencode/bin/opencode` and `.opencode/desktop-ssh` on remote hosts) | Only when building desktop/GUI extensions (P5) | H17 | — |
-| I-29 | `packages/core/src/persistent-pty/binary.bun.ts:11,20` (`opencode-pty` dir under the bin cache) | `${APP_NAME}-pty` (hygiene; already under the fork's cache dir) | — | U1 |
+| I-27 | Desktop identifiers; desktop SSH askpass must set `AUTOGIT_SSH_ASKPASS_PORT`/`_TOKEN` (the env shim strips `OPENCODE_*` from external parents); desktop SSH remote paths (`packages/gui-extensions/src/ssh/remote-cli.ts`, `bootstrap.ts` hardcode `~/.opencode/bin/opencode` and `.opencode/desktop-ssh` on remote hosts) | Only when building desktop/GUI extensions (P5) | H17 | — |
+| I-29 | `packages/core/src/persistent-pty/*` (`opencode-pty`) | **Not a hazard, keep:** it is the name of upstream's external PTY helper binary; its extraction dir already resolves under the fork's cache. Allowlisted. | — | — |
 | I-30 | `packages/core/src/tool/plugin/opencode.ts` (model-facing `opencode_*` tool namespace) | Optional rename to `autogit`; update prompts that mention it | branding | — |
 | I-28 | `packages/core/src/models-dev.ts:268` (`https://models.opencode.ai`) | Keep (public catalog, no user state) but allow override via `AUTOGIT_MODELS_URL`; document the network call | privacy | — |
 
@@ -157,7 +159,7 @@ export OPENCODE_DISABLE_AUTOUPDATE=1 AUTOGIT_DISABLE_AUTOUPDATE=1
 exec "$@"
 ```
 
-`.sandbox/` is gitignored. Root `package.json` gets `"dev:sandbox": "script/dev-sandbox.sh bun run dev"`.
+The implemented script (`script/dev-sandbox.sh`) goes further: it sets `HOME` into `.sandbox/`, puts `TMPDIR` under `/tmp/autogit-sandbox-<uid>` (outside the home directory, so upward config walks from temp dirs never reach home dotfiles), and when bubblewrap is available mounts empty tmpfs over `~/.config/opencode`, `~/.local/share/opencode`, `~/.cache/opencode`, `~/.local/state/opencode`, `~/.opencode`, `~/.claude`, `~/.agents` and mounts shell rc files read-only. `.sandbox/` is gitignored. Root `package.json` gets `"dev:sandbox": "script/dev-sandbox.sh bun run dev"`.
 
 Agents MUST NOT run `bun run dev`, the built binary, or any test that starts a server outside this script until **P0-11 (Phase 0 exit)** is done: I-01…I-30 merged (I-27 deferred to P5, I-30 optional), the guard suite (P0-02) fully green on `main`, and the owner's manual check (§8.5) passed. Tests and spikes may always run inside the sandbox.
 
