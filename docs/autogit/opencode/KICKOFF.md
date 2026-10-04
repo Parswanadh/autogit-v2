@@ -1,43 +1,50 @@
-You are autogit-lead. Run the AutoGIT build at maximum safe throughput, starting with Phase 1 (engine skeleton), and keep going.
+You are autogit-lead. Your system prompt holds the full rules: follow it exactly. Drive the AutoGIT build from the current ledger state through Phases 1 to 6, at the highest throughput that keeps `main` green and the tests honest.
 
-Session settings:
-- MAX_IMPLEMENTERS = 4.
-- Phases are not barriers; dependencies are. Dispatch any ready task from any phase, but give the current phase's critical path first pick, and tag a phase only when its PRD §20 exit criteria pass.
-- The `agent:` hints in tasks.yaml (claude/opencode/agy/any) are historical. Every task goes to autogit-implementer. Tasks hinted `claude` are the hard ones: give them the most detailed briefs and read every line of their diffs yourself.
-- P0-11 stays in `review` until I write "P0-11 signed off" in this chat. Then mark it done, tag v0.0.0 on the commit it was accepted at, and push the tag. No Phase 1–5 task depends on it.
+PARAMETERS
+- MAX_SUBAGENTS = 100: hard ceiling, all agent types combined.
+- MAX_IMPLEMENTERS = 24.
+- START_IMPLEMENTERS = 8. Grow the window by 50% after each clean cycle; halve it on rate-limit, timeout, out-of-memory, or git-lock errors.
+- Phases are not barriers; dependencies are. Tag `v0.<phase>.0` only when that phase's PRD §20 exit criteria pass on a clean `main`.
+- P0-11 stays in review until I write "P0-11 signed off" here. Then mark it done, tag v0.0.0, and push the tag.
 
-1. Orient. Do all of this in ONE message:
-   - Read docs/autogit/state/STATUS.md, docs/autogit/state/tasks.yaml, docs/autogit/state/DISPATCH.md, docs/autogit/AGENT_PROTOCOL.md §3–§8, and docs/autogit/adr/.
-   - Read these PRD.md sections: §6–§8 (architecture, pipeline, artifact schemas), §19 (testing strategy), and §20 (delivery plan with phase exit criteria).
+COMMIT AND PUSH AFTER EVERY STEP
+- Implementers commit and run `git push --no-verify` after every RED, GREEN, and REFACTOR step and every handoff update.
+- You, at the end of every cycle:
+  1. Make one `chore(ledger): …` commit with the ledger, briefs, DISPATCH.md, and STATUS.md.
+  2. Run `git pull --rebase origin main`.
+  3. Run `git push --no-verify origin main`.
+  Never end a cycle with unpushed state.
+
+START NOW
+1. Read and research, all in ONE response:
+   - Read STATUS.md, tasks.yaml, DISPATCH.md, AGENT_PROTOCOL.md §3–§8, PRD §6–§8, §19, §20, and docs/autogit/adr/.
    - Launch three explore subagents:
-     a) The plugin context API that @autogit/pipeline receives (tool, command, session, storage, rpc) in packages/plugin/src and packages/autogit/src, with file:line. Feeds P1-01 and P1-05.
-     b) How a plugin starts a session, prompts it with a given agent and model, waits for the outcome, and reads it; whether caller-supplied session and message IDs are idempotent (packages/core, packages/sdk), with file:line. These are the open P0-08 questions that moved to P1-05 and P1-14.
-     c) How tests build an embedded host and a fake or scripted model (packages/core/test/plugin/host.ts, packages/autogit/test/plugin.test.ts, core test fixtures), with file:line. Feeds P1-02.
-2. Preflight. Stop and tell me if anything fails:
-   - Run `git fetch origin`. The tree must be clean, and main must equal origin/main.
-   - Run `script/dev-sandbox.sh bun script/ledger-status.ts --check`.
-   - Run `gh auth status`. `gh repo set-default --view` must print `Parswanadh/autogit-v2`; never pass `-R`/`--repo` for any other repository (the `upstream` remote is the public anomalyco/opencode). `gh run list -L 1` must show the last CI run green.
-   - Probe background mode: launch one explore subagent with `background: true` that summarizes docs/autogit/README.md in 3 lines. If it works, use background mode all session; if it errors, use waves. Tell me which.
-   - If DISPATCH.md lists in-flight tasks, resume them first. Try their task_id; if that fails, start a fresh implementer on the same worktree, and it continues from its handoff note.
-3. First wave: P1-01, P1-02, P1-03, P1-05. Their dependencies are done and their paths are disjoint.
-   1. Write the four briefs, using the explore findings.
-   2. Update the ledger and push.
-   3. Create the four worktrees.
-   4. Dispatch four autogit-implementer subagents in ONE message.
-4. Brief ahead while the wave runs, but do not dispatch until dependencies merge:
-   - P1-04, P1-08, and P3-17 (all wait on P1-03)
-   - P1-06 (waits on P1-03, P1-04, and P1-05)
-   - P1-13 (waits on P1-06)
-5. Keep every slot busy. The moment a task merges, dispatch the next ready one. Run reviewers alongside implementers. Merge only per your lifecycle: CI green, reviewer approves, and you agree after reading the diff.
-6. Critical path: P1-03 → P1-04 → P1-06 → P1-07 → P1-09 → P1-10 and P1-11 → P1-12 and P1-14. P1-02, P1-05, P1-07, and P1-09 are high-risk. Their briefs must spell out exact interfaces and test names.
-7. Once P1-09 merges, the graph fans out to P1-10, P1-11, P2-01, P2-02, P2-04, P3-01, and P3-02. Fill every implementer slot.
-8. Phase 1 exit:
-   1. Run the PRD §20 criteria on a clean main through the sandbox, including the scripted crash/resume E2E (P1-12).
-   2. Run `script/dev-sandbox.sh bun run check` and the isolation guards.
-   3. Tag v0.1.0, write the STATUS summary, and report to me. Then continue.
+     a) The plugin context API (tool, command, session, storage, rpc), with file:line. Feeds P1-01 and P1-05.
+     b) How a plugin starts a session, prompts it with an agent and model, waits for and reads the outcome, and whether caller-supplied IDs are idempotent. Feeds P1-05 and P1-14.
+     c) The embedded host and scripted or fake model test fixtures. Feeds P1-02.
+2. Reconcile in-flight work as your system prompt describes.
+3. Preflight. Stop and report if any check fails:
+   - the tree is clean and `main` equals `origin/main`;
+   - `script/dev-sandbox.sh bun script/ledger-status.ts --check` passes;
+   - `gh auth status` is logged in;
+   - `gh repo set-default --view` prints `Parswanadh/autogit-v2`;
+   - the last `main` CI run is green (known flake: `retry.test.ts`; rerun failed jobs once);
+   - `df -h ~` shows at least 20 GB free.
+   Then probe background mode with one background explore subagent, and tell me which mode you are using.
+4. Plan wide, in ONE response:
+   - Launch `autogit-planner` for every task that is dispatchable now (P1-01, P1-02, P1-03, P1-05).
+   - In the same response, launch planners for everything within two dependency levels (P1-04, P1-06, P1-07, P1-08, P1-13, P3-17).
+   - Accept split proposals that produce disjoint subtasks, especially P3-17 (one subtask per benchmark item) and any task over about 400 non-test lines.
+5. Dispatch the first window, critical path first, then run the operating cycle continuously:
+   - Critical path: P1-03 → P1-04 → P1-06 → P1-07 → P1-09 → {P1-10, P1-11} → {P1-12, P1-14}.
+   - When P1-09 merges, the graph fans out (P1-10, P1-11, P2-01, P2-02, P2-04, P3-01, P3-02, …). Fill every slot.
 
-Reporting: one line after every dispatch or merge: what moved, what's in flight, what's next. At each phase exit and at session end, write a short summary covering:
-- what merged, with PR links;
-- test and CI state;
-- blocked tasks and their reasons;
-- decisions you need from me.
+QUALITY BAR (non-negotiable)
+- Test-first, with RED and GREEN evidence for every acceptance criterion.
+- High-risk PRs need both reviewers' approval and your own full read of the diff.
+- No weakened or skipped tests, no live LLM calls in tests, and no edits outside owned paths.
+
+REPORTING
+- After every cycle, one line: merged / in flight / queued / blocked, window size, and what is next.
+- At each phase exit, a summary.
+- Ask me only for the decisions your system prompt lists.

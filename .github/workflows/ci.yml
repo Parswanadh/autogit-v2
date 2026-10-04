@@ -1,12 +1,15 @@
 # AutoGIT CI (docs/autogit/AGENT_PROTOCOL.md §4.5).
-# Runs on pull requests and on pushes to main only: private-repo Actions minutes are limited, and task
-# branches are pushed after every commit. Superseded runs are cancelled.
+# Private-repo Actions minutes are limited and agents push after every step, so: draft PRs are skipped
+# (CI runs when a PR is marked ready and on every later push), pushes to main that only touch docs are
+# skipped, and superseded runs are cancelled. The ledger has its own workflow (ledger.yml).
 name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
 
 concurrency:
@@ -18,6 +21,7 @@ permissions:
 
 jobs:
   isolation:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -41,6 +45,7 @@ jobs:
         run: bun test test/tool-shell.test.ts -t "identifies agent shell commands|session environment instead of the server environment"
 
   check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -54,6 +59,7 @@ jobs:
         run: bun turbo typecheck --concurrency=2 || bun turbo typecheck --concurrency=1
 
   test:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -66,12 +72,3 @@ jobs:
       - name: Test ${{ matrix.package }}
         working-directory: packages/${{ matrix.package }}
         run: bun test
-
-  ledger:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-bun
-      - name: Validate task ledger
-        run: bun script/ledger-status.ts --check

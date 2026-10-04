@@ -1,0 +1,27 @@
+# Task ledger validation (docs/autogit/AGENT_PROTOCOL.md §5). Runs only when the ledger or its tooling changes.
+name: ledger
+
+on:
+  pull_request:
+    paths: ["docs/autogit/state/**", "script/ledger-status.ts", "packages/autogit/src/ledger.ts"]
+  push:
+    branches: [main]
+    paths: ["docs/autogit/state/**", "script/ledger-status.ts", "packages/autogit/src/ledger.ts"]
+  workflow_dispatch:
+
+concurrency:
+  group: ledger-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
+      - name: Validate task ledger
+        run: bun script/ledger-status.ts --check

@@ -19,6 +19,30 @@ common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/de
 main="$(dirname "$common")"
 root="$repo/.sandbox"
 real_home="${AUTOGIT_REAL_HOME:-$HOME}"
+nested="${AUTOGIT_SANDBOX:-}"
+tmp_base="/tmp/autogit-sandbox-$(id -u)"
+
+# Machine-wide cap on concurrent sandboxed commands, so many parallel agents queue here instead of
+# exhausting memory. AUTOGIT_SANDBOX_SLOTS=0 disables the cap; nested calls never wait.
+slots="${AUTOGIT_SANDBOX_SLOTS:-4}"
+acquire_slot() {
+  local i fd
+  for i in $(seq 1 "$slots"); do
+    exec {fd}>"$tmp_base/slots/$i"
+    flock -n "$fd" && return 0
+    exec {fd}>&-
+  done
+  return 1
+}
+if [ "$nested" != "1" ] && [ "$slots" -gt 0 ] && command -v flock >/dev/null 2>&1; then
+  mkdir -p "$tmp_base/slots"
+  waiting=0
+  until acquire_slot; do
+    [ "$waiting" = 1 ] || echo "dev-sandbox: all $slots slots busy, waiting" >&2
+    waiting=1
+    sleep 2
+  done
+fi
 mkdir -p "$root"/{home,config,data,cache,state,tmp,bun-cache}
 
 while IFS='=' read -r name _; do
@@ -27,8 +51,9 @@ done < <(env)
 
 export HOME="$root/home"
 export XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data" XDG_CACHE_HOME="$root/cache" XDG_STATE_HOME="$root/state"
-# Temp lives outside the home directory so upward config walks from temp dirs never reach real home dotfiles.
-export TMPDIR="/tmp/autogit-sandbox-$(id -u)"
+# Temp lives outside the home directory so upward config walks from temp dirs never reach real home dotfiles,
+# and is separate per checkout so parallel worktrees never share temp files.
+export TMPDIR="$tmp_base/$(printf '%s' "$repo" | sha1sum | cut -c1-12)"
 mkdir -p "$TMPDIR"
 export OPENCODE_TEST_HOME="$HOME" AUTOGIT_TEST_HOME="$HOME"
 export OPENCODE_DISABLE_AUTOUPDATE=1 AUTOGIT_DISABLE_AUTOUPDATE=1
