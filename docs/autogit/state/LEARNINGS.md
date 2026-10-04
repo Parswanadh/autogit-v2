@@ -11,3 +11,4 @@
 | 2026-10-04 | P0-07 | An early `return` before upstream code broke type narrowing | TS treats code after an unconditional return as unreachable | Guard with a `const upgradesDisabled: boolean = true` |
 | 2026-10-04 | P0-08 | Command list looked empty right after host start | Plugins activate asynchronously per Location; `post` plugins after `pre` | Wait for the plugin's own command (or its plugin state) |
 | 2026-10-04 | P0-09 | `turbo` segfaulted once during `bun run check` | Tool crash, not code; passed on re-run | Re-run once before investigating |
+| 2026-10-04 | P0-09 | CI `bun run check` died with `turbo` SIGSEGV on ubuntu-latest | Tool crash under parallel typecheck on 2-vCPU private runners (upstream used 4-vCPU Blacksmith) | CI splits lint/typecheck, runs turbo at concurrency 2 with one retry at 1 |
