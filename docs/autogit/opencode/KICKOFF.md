@@ -16,7 +16,7 @@ Session settings:
 2. Preflight. Stop and tell me if anything fails:
    - Run `git fetch origin`. The tree must be clean, and main must equal origin/main.
    - Run `script/dev-sandbox.sh bun script/ledger-status.ts --check`.
-   - Run `gh auth status`. `gh run list -L 1` must show the last CI run green.
+   - Run `gh auth status`. `gh repo set-default --view` must print `Parswanadh/autogit-v2`; never pass `-R`/`--repo` for any other repository (the `upstream` remote is the public anomalyco/opencode). `gh run list -L 1` must show the last CI run green.
    - Probe background mode: launch one explore subagent with `background: true` that summarizes docs/autogit/README.md in 3 lines. If it works, use background mode all session; if it errors, use waves. Tell me which.
    - If DISPATCH.md lists in-flight tasks, resume them first. Try their task_id; if that fails, start a fresh implementer on the same worktree, and it continues from its handoff note.
 3. First wave: P1-01, P1-02, P1-03, P1-05. Their dependencies are done and their paths are disjoint.

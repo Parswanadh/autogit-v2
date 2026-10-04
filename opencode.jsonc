@@ -50,6 +50,9 @@
       "gh release*": "deny",
       "gh ruleset*": "deny",
       "*gh api*DELETE*": "deny",
+      // gh must only ever act on the private fork, never on the public upstream.
+      "*anomalyco*": "deny",
+      "gh repo set-default*": "deny",
       "rm -rf /*": "deny",
       "rm -rf ~*": "deny",
       "rm -rf $HOME*": "deny"
