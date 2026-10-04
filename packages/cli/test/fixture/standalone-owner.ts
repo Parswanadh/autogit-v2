@@ -1,3 +1,5 @@
+// Stands in for the CLI owner process, which always runs the env shim before spawning its server.
+import "../../src/env-shim"
 import { Effect } from "effect"
 import { Service } from "@opencode/client/effect/service"
 import path from "node:path"

@@ -28,7 +28,8 @@ export const Plugin = define({
   id: "opencode.plan",
   effect: Effect.fn(function* (ctx) {
     const global = yield* Global.Service
-    const directory = path.join(global.home, ".opencode", "plan")
+    // AutoGIT: keep plan files inside the fork's data dir, never under ~/.opencode (ISOLATION_SPEC I-11).
+    const directory = path.join(global.data, "plan")
     const enterReminder = enter(directory)
     yield* ctx.agent.transform((editor) => {
       editor.update(plan, (item) => {

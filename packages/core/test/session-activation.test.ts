@@ -16,6 +16,7 @@ import { tempGlobalLayer } from "./fixture/global"
 import { offlineModels } from "./fixture/models"
 import { tmpdirScoped } from "./fixture/tmpdir"
 import { testEffect } from "./lib/effect"
+import { Identity } from "@opencode/util/identity"
 
 // Real Location boot with plugin discovery, so the first request races the initial plugin activation.
 setDefaultTimeout(15_000)
@@ -36,7 +37,7 @@ const project = Effect.gen(function* () {
   const tmp = yield* tmpdirScoped()
   yield* Effect.promise(() =>
     Bun.write(
-      path.join(tmp.path, ".opencode/plugins/prompt.ts"),
+      path.join(tmp.path, `${Identity.APP_DIR}/plugins/prompt.ts`),
       `export default {
         id: "prompt-readiness",
         async setup(ctx) {

@@ -5,13 +5,14 @@ import { Effect, Schedule } from "effect"
 import { tmpdir } from "../../core/test/fixture/tmpdir"
 import { it } from "../../core/test/lib/effect"
 import { startServer } from "./fixture/server"
+import { Identity } from "@opencode/util/identity"
 
 it.live("lists models without blocking on plugin initialization", () =>
   Effect.gen(function* () {
     const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-model-endpoint-")))
     yield* Effect.promise(() =>
       fs.writeFile(
-        path.join(tmp.path, "opencode.json"),
+        path.join(tmp.path, Identity.CONFIG_FILE),
         JSON.stringify({
           providers: {
             custom: {

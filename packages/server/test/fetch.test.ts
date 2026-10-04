@@ -10,6 +10,7 @@ import { Session } from "@opencode/schema/session"
 import { tmpdir } from "../../core/test/fixture/tmpdir"
 import { it } from "../../core/test/lib/effect"
 import { ServerFetch } from "../src/fetch"
+import { Identity } from "@opencode/util/identity"
 
 const options = {
   app: { version: "test-version" },
@@ -164,7 +165,7 @@ it.live("serves the HttpApi and enforces Basic auth like the Node server", () =>
       Effect.flatMap(Schema.decodeUnknownEffect(ServerInfo)),
     )
     expect(body.version).toBe("test-version")
-    expect(body.paths.tmp).toEndWith("opencode")
+    expect(body.paths.tmp).toEndWith(Identity.APP_NAME)
     expect(body.capabilities?.persistentPty).toBe(process.platform !== "win32")
   }),
 )

@@ -3,6 +3,7 @@ export * as RetainedImage from "./retained-image"
 import { Effect, FileSystem } from "effect"
 import { randomBytes } from "node:crypto"
 import path from "node:path"
+import { Identity } from "@opencode/util/identity"
 
 // Windows refuses to delete the last hard link of a running executable, and bun 1.4 spins
 // forever when its package replacement meets one. Any other link to the image can be removed,
@@ -25,7 +26,7 @@ export const retain = Effect.fnUntraced(function* (directory: string, role: "ser
           yield* fs.remove(path.join(directory, name)).pipe(Effect.ignore)
         }),
       )
-      const target = path.join(directory, `opencode-${role}-${process.pid}-${randomBytes(4).toString("hex")}.exe`)
+      const target = path.join(directory, `${Identity.APP_NAME}-${role}-${process.pid}-${randomBytes(4).toString("hex")}.exe`)
       const executable = yield* fs.realPath(process.execPath).pipe(Effect.orElseSucceed(() => process.execPath))
       return yield* fs.link(executable, target).pipe(
         Effect.as(target),
@@ -60,7 +61,7 @@ export function installed(home: string) {
   const executable = path.resolve(process.execPath)
   return (
     executable.split(path.sep).includes("node_modules") ||
-    executable === path.resolve(home, ".opencode", "bin", "opencode.exe")
+    executable === path.resolve(home, Identity.APP_DIR, "bin", `${Identity.APP_NAME}.exe`)
   )
 }
 

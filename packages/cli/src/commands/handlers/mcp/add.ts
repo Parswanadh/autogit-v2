@@ -6,6 +6,7 @@ import { applyEdits, modify } from "jsonc-parser"
 import { Global } from "@opencode/util/global"
 import { Commands } from "../../commands"
 import { Runtime } from "../../../framework/runtime"
+import { Identity } from "@opencode/util/identity"
 
 export default Runtime.handler(
   Commands.commands.mcp.commands.add,
@@ -39,10 +40,10 @@ export default Runtime.handler(
 
 export async function resolveConfigPath(directory: string) {
   const candidates = [
-    path.join(directory, "opencode.json"),
-    path.join(directory, "opencode.jsonc"),
-    path.join(directory, ".opencode", "opencode.json"),
-    path.join(directory, ".opencode", "opencode.jsonc"),
+    path.join(directory, Identity.CONFIG_FILE),
+    path.join(directory, Identity.CONFIG_FILE_JSONC),
+    path.join(directory, Identity.APP_DIR, Identity.CONFIG_FILE),
+    path.join(directory, Identity.APP_DIR, Identity.CONFIG_FILE_JSONC),
   ]
   for (const candidate of candidates) {
     if (

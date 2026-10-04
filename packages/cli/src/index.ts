@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 
+// Must stay the first import: removes inherited OPENCODE_* variables before any module reads them.
+import "./env-shim"
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
 import { Cause, Effect } from "effect"
 import { getErrorReported } from "effect/Runtime"
@@ -27,6 +29,7 @@ const Handlers = Runtime.handlers(Commands, {
   upgrade: () => import("./commands/handlers/upgrade"),
   uninstall: () => import("./commands/handlers/uninstall"),
   acp: () => import("./commands/handlers/acp"),
+  doctor: () => import("./commands/handlers/doctor"),
   api: () => import("./commands/handlers/api"),
   auth: {
     list: () => import("./commands/handlers/auth/list"),

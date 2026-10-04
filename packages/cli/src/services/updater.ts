@@ -10,12 +10,17 @@ import { stripVTControlCharacters } from "node:util"
 import { RetainedImage } from "./retained-image"
 import { action, parseReleaseVersion, type Policy } from "./updater-action"
 import { errorMessage } from "../util/error"
+import { Identity } from "@opencode/util/identity"
 
 export const methods = ["curl", "npm", "pnpm", "bun", "yarn", "vp", "brew"] as const
 
 export type Method = (typeof methods)[number]
 export type RunResult = { readonly type: "available" | "installed"; readonly version: string }
 export type CheckResult = RunResult | { readonly type: "unavailable"; readonly message: string }
+
+// AutoGIT has no release channel, so every upgrade path is refused (docs/autogit/ISOLATION_SPEC.md H5).
+// Typed as boolean so the upstream code after each guard keeps normal type narrowing.
+export const upgradesDisabled: boolean = true
 
 export class UpgradeError extends Error {
   readonly title: string
@@ -148,13 +153,14 @@ const make = Effect.gen(function* () {
   )
 
   const readPolicy = Effect.fnUntraced(function* () {
-    const values = yield* Effect.forEach(["config.json", "opencode.json", "opencode.jsonc"], (name) =>
+    const values = yield* Effect.forEach(["config.json", Identity.CONFIG_FILE, Identity.CONFIG_FILE_JSONC], (name) =>
       fs.readFileString(path.join(global.config, name)).pipe(
         Effect.map(decodePolicy),
         Effect.orElseSucceed(() => undefined),
       ),
     )
-    return values.findLast((value) => value !== undefined) ?? "notify"
+    // AutoGIT has no release channel: updates are off unless configured (docs/autogit/ISOLATION_SPEC.md I-15).
+    return values.findLast((value) => value !== undefined) ?? "disable"
   })
 
   const exec = Effect.fnUntraced(function* (command: string[], timeout: Duration.Input = "10 seconds") {
@@ -175,9 +181,9 @@ const make = Effect.gen(function* () {
 
   const curlBinary = path.resolve(
     global.home,
-    ".opencode",
+    Identity.APP_DIR,
     "bin",
-    process.platform === "win32" ? "opencode.exe" : "opencode",
+    process.platform === "win32" ? `${Identity.APP_NAME}.exe` : Identity.APP_NAME,
   )
 
   // On Windows a bare `bash` may be the WSL launcher, which cannot run the installer against Windows paths.
@@ -365,6 +371,15 @@ const make = Effect.gen(function* () {
   }
 
   const upgrade = Effect.fnUntraced(function* (method: Method, input: string) {
+    // AutoGIT must never run opencode's installer or package upgrades (docs/autogit/ISOLATION_SPEC.md H5).
+    if (upgradesDisabled)
+      return yield* Effect.fail(
+      new UpgradeError({
+        title: "AutoGIT has no release channel yet. Update by pulling the repository and rebuilding.",
+        detail: `Requested ${method} upgrade to ${input} was refused.`,
+        retry: "git pull && bun install",
+      }),
+    )
     if (!parseReleaseVersion(input)) return yield* Effect.fail(new Error(`Invalid version: ${input}`))
     const version = input.trim().replace(/^v/, "")
     const packageName =
@@ -417,8 +432,8 @@ const make = Effect.gen(function* () {
           const installer = path.join(directory, "install")
           yield* runUpgrade({
             method,
-            command: ["curl", "-fsSL", "-o", installer, "https://opencode.ai/v2/install"],
-            displayCommand: ["curl", "-fsSL", "https://opencode.ai/v2/install"],
+            command: ["curl", "-fsSL", "-o", installer, "https://autogit.invalid/install"],
+            displayCommand: ["curl", "-fsSL", "https://autogit.invalid/install"],
             title: "Could not download the OpenCode installer",
             retry: "Check your network, then run opencode upgrade again.",
           })

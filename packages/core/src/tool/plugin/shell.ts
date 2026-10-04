@@ -207,10 +207,16 @@ export const Plugin = {
                 },
                 (invocation) =>
                   Effect.gen(function* () {
+                    // AutoGIT (docs/autogit/ISOLATION_SPEC.md §3): agent shells never see the fork's internal
+                    // OPENCODE_* variables or its env-scrub marker, so a nested autogit or the owner's opencode
+                    // started from the shell gets a clean environment.
+                    Object.keys(invocation.env)
+                      .filter((key) => key === "OPENCODE" || key.startsWith("OPENCODE_") || key === "AUTOGIT_ENV_SCRUBBED")
+                      .forEach((key) => delete invocation.env[key])
                     invocation.env.AGENT = "1"
-                    invocation.env.OPENCODE = "1"
-                    invocation.env.AI_AGENT ||= "opencode"
-                    invocation.env.OPENCODE_SESSION_ID = context.sessionID
+                    invocation.env.AUTOGIT = "1"
+                    invocation.env.AI_AGENT ||= "autogit"
+                    invocation.env.AUTOGIT_SESSION_ID = context.sessionID
                     finalTimeout = yield* prepare(invocation, context)
                   }),
               )

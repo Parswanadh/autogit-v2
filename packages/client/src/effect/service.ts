@@ -65,7 +65,8 @@ export const ensure = Effect.fn("service.ensure")(function* (options: EnsureOpti
       options.onStart?.(reason, previousVersion)
     })
   const spawnContender = Effect.gen(function* () {
-    const [command, ...args] = options.command ?? ["opencode", "serve", "--service"]
+  // AutoGIT: client may not depend on @opencode/util; keep in sync with Identity.APP_NAME (guarded by script/check-isolation.ts).
+    const [command, ...args] = options.command ?? ["autogit", "serve", "--service"]
     if (command === undefined) return yield* Effect.fail(new Error("Missing service command"))
     const env = yield* Effect.tryPromise(() => PtyHandoff.environment(options.file ?? fallback(), options.env))
     return yield* Effect.try({
@@ -158,7 +159,8 @@ export const stop = Effect.fn("service.stop")(function* (options: StopOptions = 
 
 function fallback() {
   const state = process.env["XDG_STATE_HOME"] ?? join(homedir(), ".local", "state")
-  return join(state, "opencode", "service.json")
+  // AutoGIT: client may not depend on @opencode/util; keep in sync with Identity.APP_NAME (guarded by script/check-isolation.ts).
+  return join(state, "autogit", "service.json")
 }
 
 /** Create HTTP authentication headers for a service endpoint. */

@@ -17,8 +17,8 @@ test("the executable askpass branch returns only the response, without CLI outpu
     const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "index.ts"), "Enter passphrase:"], {
       env: {
         ...process.env,
-        OPENCODE_SSH_ASKPASS_PORT: String(address.port),
-        OPENCODE_SSH_ASKPASS_TOKEN: "fixture",
+        AUTOGIT_SSH_ASKPASS_PORT: String(address.port),
+        AUTOGIT_SSH_ASKPASS_TOKEN: "fixture",
         SSH_ASKPASS_PROMPT: "confirm",
       },
       stdout: "pipe",

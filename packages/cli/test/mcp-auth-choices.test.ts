@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import path from "node:path"
 import type { IntegrationInfo, McpServer } from "@opencode/client"
 import { mcpAuthChoices } from "../src/commands/handlers/mcp/auth"
+import { Identity } from "@opencode/util/identity"
 
 const server = (
   name: string,
@@ -50,7 +51,7 @@ test("mcp auth accepts an optional server name and rejects no-name noninteractiv
       stderr: "pipe",
     })
   const help = cli(["--help"])
-  expect(await new Response(help.stdout).text()).toContain("opencode mcp auth [flags] [<name>]")
+  expect(await new Response(help.stdout).text()).toContain(`${Identity.APP_NAME} mcp auth [flags] [<name>]`)
   expect(await help.exited).toBe(0)
 
   const missing = cli([])

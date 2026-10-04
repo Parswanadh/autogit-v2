@@ -8,9 +8,9 @@ import { Context, Effect, Layer } from "effect"
 import { roots } from "#global-roots"
 import { Flock } from "./flock.js"
 import { makeGlobalNode } from "./effect/app-node.js"
+import { Identity } from "./identity.js"
 
-const app = "opencode"
-const { data, cache, config, state, tmp } = roots(app)
+const { data, cache, config, state, tmp } = roots(Identity.APP_NAME)
 
 const paths = {
   get home() {
@@ -63,6 +63,11 @@ export function make(input: Partial<Interface> = {}): Interface {
 const acquire = (input: Partial<Interface>) =>
   Effect.gen(function* () {
     const service = Service.of(make(input))
+    // Fail closed: the fork must never read or write an opencode installation (docs/autogit/ISOLATION_SPEC.md).
+    const foreign = [service.data, service.cache, service.config, service.state, service.log, service.bin, service.repos, service.tmp].find(
+      (directory) => directory.split(path.sep).includes("opencode"),
+    )
+    if (foreign) return yield* Effect.die(new Error(`Refusing to use ${foreign}: AutoGIT never touches opencode directories`))
     yield* Effect.promise(() =>
       Promise.all(
         [service.data, service.config, service.state, service.log, service.bin, service.repos, service.tmp].map(

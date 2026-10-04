@@ -5,6 +5,7 @@ import { realpathSync, statSync } from "node:fs"
 import path from "node:path"
 import { RetainedImage } from "../src/services/retained-image"
 import { testEffect } from "../../core/test/lib/effect"
+import { Identity } from "@opencode/util/identity"
 
 const it = testEffect(NodeServices.layer)
 // Hard links to a running image are a Windows concern, and /tmp is often another filesystem elsewhere.
@@ -67,7 +68,7 @@ windows("installed accepts package-manager and curl binaries only", () =>
     yield* Effect.addFinalizer(() => Effect.sync(() => (process.execPath = original)))
     const cases = [
       [path.join(home, ".bun", "install", "global", "node_modules", "@opencode", "cli", "bin", "opencode.exe"), true],
-      [path.join(home, ".opencode", "bin", "opencode.exe"), true],
+      [path.join(home, Identity.APP_DIR, "bin", `${Identity.APP_NAME}.exe`), true],
       [path.join(home, "AppData", "Local", "Programs", "OpenCode", "resources", "opencode-cli.exe"), false],
       [path.join(home, "node_modules", "bun", "bin", "bun.exe"), false],
     ] as const

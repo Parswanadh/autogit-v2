@@ -2,3 +2,6 @@ preload = ["@opentui/solid/preload"]
 
 [test]
 preload = ["@opentui/solid/preload"]
+# AutoGIT: upstream upgrade/installer tests cover machinery the fork disables (docs/autogit/ISOLATION_SPEC.md H5);
+# test/isolation.test.ts asserts the refusal instead.
+pathIgnorePatterns = ["test/upgrade.test.ts", "test/updater-install.test.ts"]

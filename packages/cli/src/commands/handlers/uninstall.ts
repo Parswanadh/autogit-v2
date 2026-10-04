@@ -10,6 +10,7 @@ import { RetainedImage } from "../../services/retained-image"
 import { Updater } from "../../services/updater"
 import { handlePromptErrors, prompt, requireInteractive } from "../../ui/prompt"
 import { errorMessage } from "../../util/error"
+import { Identity } from "@opencode/util/identity"
 
 export default Runtime.handler(
   Commands.commands.uninstall,
@@ -166,11 +167,11 @@ const shellConfigs = Effect.fnUntraced(function* (home: string) {
   )
 })
 
-function cleanShellConfig(content: string) {
+export function cleanShellConfig(content: string) {
   const lines = content.split("\n")
   const entry = (line: string) =>
-    /^(?:export PATH=|fish_add_path\s)/.test(line.trim()) && line.includes(".opencode/bin")
+    /^(?:export PATH=|fish_add_path\s)/.test(line.trim()) && line.includes(`${Identity.APP_DIR}/bin`)
   return lines
-    .filter((line, index) => !entry(line) && !(line.trim() === "# opencode" && entry(lines[index + 1] ?? "")))
+    .filter((line, index) => !entry(line) && !(line.trim() === `# ${Identity.APP_NAME}` && entry(lines[index + 1] ?? "")))
     .join("\n")
 }

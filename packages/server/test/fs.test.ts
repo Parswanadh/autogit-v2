@@ -5,6 +5,7 @@ import { Effect, Schedule } from "effect"
 import { tmpdirScoped } from "../../core/test/fixture/tmpdir"
 import { it } from "../../core/test/lib/effect"
 import { startServer } from "./fixture/server"
+import { Identity } from "@opencode/util/identity"
 
 it.live(
   "browsing parents and siblings reuses the current Location and its MCP process",
@@ -20,7 +21,7 @@ it.live(
         await fs.writeFile(path.join(tmp.path, "root", "sibling", "file.txt"), "outside")
         await fs.writeFile(starts, "")
         await fs.writeFile(
-          path.join(tmp.path, "root", "opencode.json"),
+          path.join(tmp.path, "root", Identity.CONFIG_FILE),
           JSON.stringify({
             mcp: {
               servers: {

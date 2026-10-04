@@ -12,6 +12,9 @@ export default Runtime.handler(
   Effect.fn("cli.upgrade")(
     function* (input) {
       intro("Upgrade")
+      // AutoGIT has no release channel; never resolve or run opencode upgrades (docs/autogit/ISOLATION_SPEC.md H5).
+      if (Updater.upgradesDisabled)
+        return yield* Effect.fail(new Error("AutoGIT has no release channel yet. Update by pulling the repository and rebuilding."))
       const updater = yield* Updater.Service
       const method = Option.getOrUndefined(input.method) ?? (yield* updater.method())
       if (!method)

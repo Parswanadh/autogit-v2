@@ -1,45 +1,10 @@
 # Ratchet allowlist for script/check-isolation.ts.
-# Format: <path><TAB><literal>  # <ISOLATION_SPEC item>. Remove a line when its item is fixed; stale lines fail the check.
+# Format: <path><TAB><literal>  # <ISOLATION_SPEC item and reason>. Remove a line when its item is fixed; stale lines fail the check.
 
-install	opencode.ai/v2/install  # I-17 root installer
-install	.opencode/bin  # I-17 root installer
-packages/cli/script/publish-homebrew.ts	opencode-${  # I-22 release script (not used by the fork yet)
-packages/cli/script/service-smoke.ts	"opencode.db"  # I-22 service smoke script
-packages/cli/script/service-smoke.ts	".opencode"  # I-22 service smoke script
-packages/cli/src/commands/handlers/mcp/add.ts	"opencode.json"  # I-08 mcp add candidates
-packages/cli/src/commands/handlers/mcp/add.ts	"opencode.jsonc"  # I-08 mcp add candidates
-packages/cli/src/commands/handlers/mcp/add.ts	".opencode"  # I-08 mcp add candidates
-packages/cli/src/commands/handlers/pair.ts	opencode service  # I-25 user-facing CLI name in messages
-packages/cli/src/commands/handlers/uninstall.ts	".opencode/  # I-14 uninstall rc cleanup
-packages/cli/src/commands/handlers/uninstall.ts	.opencode/bin  # I-14 uninstall rc cleanup
-packages/cli/src/database-path.ts	"opencode.db"  # I-04 database name
-packages/cli/src/database-path.ts	opencode-${  # I-04 database name
-packages/cli/src/server-process.ts	opencode service  # I-25 user-facing CLI name in messages
-packages/cli/src/services/retained-image.ts	opencode-${  # I-16 retained image
-packages/cli/src/services/retained-image.ts	".opencode"  # I-16 retained image
-packages/cli/src/services/service-config.ts	0xc0de  # I-13 default service port
-packages/cli/src/services/service-config.ts	0xc0df  # I-13 default service port
-packages/cli/src/services/service-config.ts	opencode service  # I-25 user-facing CLI name in messages
-packages/cli/src/services/updater.ts	"opencode.json"  # I-15 updater
-packages/cli/src/services/updater.ts	"opencode.jsonc"  # I-15 updater
-packages/cli/src/services/updater.ts	".opencode"  # I-15 updater
-packages/cli/src/services/updater.ts	opencode.ai/v2/install  # I-15 updater
-packages/client/src/effect/service.ts	"opencode", "serve"  # I-12 client service fallback
-packages/client/src/effect/service.ts	join(state, "opencode"  # I-12 client service fallback
-packages/client/src/promise/service.ts	"opencode", "serve"  # I-12 client service fallback
-packages/core/src/config.ts	"opencode.jsonc"  # I-07 default config file
-packages/core/src/config/discovery.ts	"opencode.json"  # I-06 config discovery
-packages/core/src/config/discovery.ts	"opencode.jsonc"  # I-06 config discovery
-packages/core/src/config/discovery.ts	".opencode"  # I-06 config discovery
-packages/core/src/persistent-pty/binary.bun.ts	"opencode-pty"  # I-29 pty dir
-packages/core/src/persistent-pty/binary.node.ts	"opencode-pty"  # I-29 pty dir
-packages/core/src/persistent-pty/daemon.ts	"opencode-pty"  # I-29 pty dir
-packages/core/src/plugin/plan.ts	".opencode"  # I-11 plan dir
-packages/server/src/cors.ts	opencode\.ai$  # I-24 cors
-packages/server/src/handlers/persistent-pty.ts	"opencode-pty"  # I-29 pty dir
-packages/server/src/process.ts	opencode service  # I-25 user-facing CLI name in messages
-packages/tui/src/component/dialog-pair.tsx	opencode service  # I-25 user-facing CLI name in messages
-packages/tui/src/plugin/discovery.ts	".opencode"  # I-09 tui dirs
-packages/tui/src/util/config-directories.ts	".opencode"  # I-09 tui dirs
-packages/util/src/global.ts	const app = "opencode"  # I-02 app name
-packages/util/src/observability/logging.ts	opencode-${  # I-23 log file names
+packages/cli/script/publish-homebrew.ts	opencode-${  # I-22 deferred: release script, unused until AutoGIT has a release channel
+packages/cli/script/service-smoke.ts	"opencode.db"  # I-22 deferred: upstream service smoke script, not wired into AutoGIT CI
+packages/cli/script/service-smoke.ts	".opencode"  # I-22 deferred: upstream service smoke script, not wired into AutoGIT CI
+packages/core/src/persistent-pty/binary.bun.ts	"opencode-pty"  # I-29 not a hazard: upstream PTY helper binary name; its cache dir is under the fork's cache
+packages/core/src/persistent-pty/binary.node.ts	"opencode-pty"  # I-29 not a hazard: upstream PTY helper binary name; its cache dir is under the fork's cache
+packages/core/src/persistent-pty/daemon.ts	"opencode-pty"  # I-29 not a hazard: upstream PTY helper binary name; its cache dir is under the fork's cache
+packages/server/src/handlers/persistent-pty.ts	"opencode-pty"  # I-29 not a hazard: upstream PTY helper binary name; its cache dir is under the fork's cache

@@ -2,6 +2,7 @@ import { Argument, Flag, GlobalFlag } from "effect/unstable/cli"
 import { Schema } from "effect"
 import { Spec } from "../framework/spec"
 import { Updater } from "../services/updater"
+import { Identity } from "@opencode/util/identity"
 
 export const PrintLogs = GlobalFlag.setting("print-logs")({
   flag: Flag.boolean("print-logs").pipe(
@@ -35,7 +36,7 @@ const PermissionParams = {
   ),
 }
 
-const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME : "opencode", {
+const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME : Identity.APP_NAME, {
   description: "OpenCode command line interface",
   params: {
     ...ServerParams,
@@ -97,6 +98,7 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
       },
     }),
     Spec.make("acp", { description: "Start an Agent Client Protocol server" }),
+    Spec.make("doctor", { description: "Check AutoGIT isolation from opencode and the pipeline toolchain" }),
     Spec.make("api", {
       description: "Make a request to the running server",
       params: {
