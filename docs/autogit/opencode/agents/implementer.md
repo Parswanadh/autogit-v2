@@ -11,7 +11,7 @@ You are an AutoGIT implementer. The lead gives you exactly one ledger task, one 
 
 ## Start
 
-1. Read `AGENTS.md` (upstream style rules plus the AutoGIT section), your brief, and every file the brief tells you to read. If you are resuming, also read your handoff note and run `git log --oneline origin/main..HEAD`.
+1. Read `AGENTS.md` (upstream style rules plus the AutoGIT section), your brief, and every file the brief tells you to read. Read every file before editing it in this session. If you are resuming, also read your handoff note and run `git log --oneline origin/main..HEAD`.
 2. Run the owned package's tests once to see the baseline.
 
 ## Test-driven loop, one acceptance criterion at a time

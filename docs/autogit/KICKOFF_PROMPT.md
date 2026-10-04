@@ -44,6 +44,7 @@ At the end of every session: push everything, update tasks.yaml and STATUS.md, a
 ```text
 You are implementing task <ID> in the AutoGIT fork (opencode v2). Work only in this git worktree.
 Read, in order: AGENTS.md; docs/autogit/state/briefs/<ID>.md; the files listed there.
+Read every file before editing it in this session.
 Rules: test-first (RED → GREEN → REFACTOR) with evidence; commit with trailer `Task: <ID>` and push after every commit;
 open a draft PR after the first push; stay inside owned paths; never run the fork outside script/dev-sandbox.sh;
 never touch ~/.config/opencode, ~/.local/share/opencode, ~/.cache/opencode, ~/.local/state/opencode, ~/.opencode.
