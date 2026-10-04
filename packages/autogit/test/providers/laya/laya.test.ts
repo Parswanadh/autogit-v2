@@ -1,21 +1,45 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import type { ProviderEditor } from "@opencode/plugin/effect/provider"
-import type { Model } from "@opencode/schema/model"
-import type { Provider } from "@opencode/schema/provider"
-import { baseURLEnv, defaultBaseURL, make, modelsEnv, parseBaseURL, providerID, resolveBaseURL } from "../../../src/providers/laya/laya"
+import { Model } from "@opencode/schema/model"
+import { Provider } from "@opencode/schema/provider"
+import {
+  baseURLEnv,
+  defaultBaseURL,
+  make,
+  modelsEnv,
+  parseBaseURL,
+  providerID,
+  resolveBaseURL,
+} from "../../../src/providers/laya/laya"
+
+type LayaEffect = ReturnType<typeof make>["effect"]
+type LayaContext = Parameters<LayaEffect>[0]
+
+function run(effect: LayaEffect, editor: ProviderEditor) {
+  const context = {
+    provider: {
+      transform: (callback: (draft: ProviderEditor) => void) =>
+        Effect.sync(() => {
+          callback(editor)
+          return { dispose: Effect.void }
+        }),
+    },
+  } as unknown as LayaContext
+  return Effect.runPromise(Effect.scoped(effect(context)))
+}
 
 function capture() {
   const providers = new Map<string, { provider: Record<string, unknown>; models: unknown[] }>()
   const record = (id: string) => {
     const current = providers.get(id)
     if (current) return current
-    const next = { provider: { id }, models: [] as unknown[] }
+    const next = { provider: { id } as Record<string, unknown>, models: [] as unknown[] }
     providers.set(id, next)
     return next
   }
   const editor: ProviderEditor = {
-    list: () => [...providers.values()] as never,
+    list: () => [...providers.values()].map((entry) => ({ provider: entry.provider, models: new Map() })) as never,
     get: (id) => providers.get(id) as never,
     add: (input) => {
       record(input.info.id).provider = { ...input.info }
@@ -38,16 +62,10 @@ function capture() {
   return { providers, editor }
 }
 
-function run(effect: (ctx: never) => Effect.Effect<unknown, never, unknown>, editor: ProviderEditor) {
-  return Effect.runPromise(
-    Effect.scoped(
-      effect({
-        provider: {
-          transform: (callback) => Effect.sync(() => (callback(editor), { dispose: Effect.void })),
-        },
-      } as never),
-    ),
-  )
+function requireEntry(providers: Map<string, { provider: Record<string, unknown>; models: unknown[] }>) {
+  const entry = providers.get(providerID)
+  if (!entry) throw new Error("laya provider was not registered")
+  return entry
 }
 
 describe("laya provider registration", () => {
@@ -55,8 +73,7 @@ describe("laya provider registration", () => {
     const captured = capture()
     await run(make().effect, captured.editor)
 
-    const entry = captured.providers.get(providerID)
-    expect(entry?.provider).toMatchObject({
+    expect(requireEntry(captured.providers).provider).toMatchObject({
       id: providerID,
       name: "Laya",
       activation: "enabled",
@@ -70,9 +87,9 @@ describe("laya provider registration", () => {
     const captured = capture()
     await run(make({ models: ["qwen3-max", "glm-5"] }).effect, captured.editor)
 
-    const models = (captured.providers.get(providerID)?.models ?? []) as Model.Info[]
-    expect(models.map((model) => model.id)).toEqual(["qwen3-max", "glm-5"])
-    for (const model of models) expect(model.providerID).toBe(providerID)
+    const models = requireEntry(captured.providers).models as Model.Info[]
+    expect(models.map((model) => model.id)).toEqual(["qwen3-max", "glm-5"].map((id) => Model.ID.make(id)))
+    for (const model of models) expect(model.providerID).toBe(Provider.ID.make(providerID))
   })
 
   test("reads the base URL and models from the environment", async () => {
@@ -81,9 +98,12 @@ describe("laya provider registration", () => {
     try {
       const captured = capture()
       await run(make().effect, captured.editor)
-      const entry = captured.providers.get(providerID)
-      expect((entry?.provider.settings as Provider.Info["settings"]).baseURL).toBe("http://127.0.0.1:19022/v1")
-      expect((entry?.models as Model.Info[]).map((model) => model.id)).toEqual(["qwen3-max", "glm-5"])
+      const entry = requireEntry(captured.providers)
+      const settings = entry.provider["settings"] as { baseURL?: string }
+      expect(settings.baseURL).toBe("http://127.0.0.1:19022/v1")
+      expect((entry.models as Model.Info[]).map((model) => model.id)).toEqual(
+        ["qwen3-max", "glm-5"].map((id) => Model.ID.make(id)),
+      )
     } finally {
       delete process.env[baseURLEnv]
       delete process.env[modelsEnv]
