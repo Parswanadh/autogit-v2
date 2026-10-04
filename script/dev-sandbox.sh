@@ -24,7 +24,9 @@ done < <(env)
 
 export HOME="$root/home"
 export XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data" XDG_CACHE_HOME="$root/cache" XDG_STATE_HOME="$root/state"
-export TMPDIR="$root/tmp"
+# Temp lives outside the home directory so upward config walks from temp dirs never reach real home dotfiles.
+export TMPDIR="/tmp/autogit-sandbox-$(id -u)"
+mkdir -p "$TMPDIR"
 export OPENCODE_TEST_HOME="$HOME" AUTOGIT_TEST_HOME="$HOME"
 export OPENCODE_DISABLE_AUTOUPDATE=1 AUTOGIT_DISABLE_AUTOUPDATE=1
 export BUN_INSTALL_CACHE_DIR="$root/bun-cache"
@@ -38,7 +40,8 @@ if ! command -v bwrap >/dev/null 2>&1; then
 fi
 
 mounts=(--dev-bind / /)
-for dir in .config/opencode .local/share/opencode .cache/opencode .local/state/opencode .opencode; do
+# opencode state, plus Claude Code / agents dotfiles that upstream config discovery can read.
+for dir in .config/opencode .local/share/opencode .cache/opencode .local/state/opencode .opencode .claude .agents; do
   [ -d "$real_home/$dir" ] && mounts+=(--tmpfs "$real_home/$dir")
 done
 for rc in .bashrc .profile .zshrc .bash_profile .config/fish/config.fish; do
