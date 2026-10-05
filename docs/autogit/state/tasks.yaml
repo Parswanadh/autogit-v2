@@ -198,9 +198,10 @@ tasks:
   - id: P1-03
     title: Artifact schemas and fixtures
     phase: P1
-    status: in_progress
+    status: review
     owner: autogit-lead
     branch: p1-03-artifacts
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/7"
     agent: opencode
     depends_on: [P0-08]
     paths: ["packages/autogit/src/artifacts/**", "packages/autogit/test/artifacts/**", "packages/autogit/test/fixtures/artifacts/**"]
