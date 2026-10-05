@@ -184,9 +184,10 @@ tasks:
   - id: P1-02
     title: Scripted model spike + test harness (ADR)
     phase: P1
-    status: in_progress
+    status: review
     owner: autogit-lead
     branch: p1-02-scripted
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/6"
     agent: claude
     depends_on: [P0-08]
     paths: ["packages/autogit/test/support/scripted-model/**", "docs/autogit/adr/0003-scripted-model.md"]
