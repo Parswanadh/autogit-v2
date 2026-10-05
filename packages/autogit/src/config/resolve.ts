@@ -34,8 +34,7 @@ export function readEnvContent(): string | undefined {
   return process.env.AUTOGIT_PIPELINE_CONFIG_CONTENT
 }
 
-const decodeLayer = Schema.decodeUnknownSync(PipelineConfig, { errors: "all", onExcessProperty: "ignore" })
-const decodeMerged = Schema.decodeUnknownSync(PipelineConfig, { errors: "all", onExcessProperty: "ignore" })
+const decodeConfig = Schema.decodeUnknownSync(PipelineConfig, { errors: "all", onExcessProperty: "ignore" })
 
 function defaultGlobalDir(): string {
   const override = process.env.AUTOGIT_CONFIG_DIR
@@ -63,7 +62,7 @@ function loadLayer(layer: Exclude<ConfigSource, "default">, label: string, text:
     // Decode validates types and enum values; the decoded result is discarded
     // because its filled-in defaults would clobber lower layers during merge.
     // Only keys the layer actually sets take part in the per-section merge.
-    decodeLayer(raw)
+    decodeConfig(raw)
     const partial: Record<string, unknown> = {}
     for (const key of topLevelKeys) {
       if (raw[key] !== undefined) partial[key] = raw[key]
@@ -134,7 +133,7 @@ export function resolvePipelineConfig(options: LoadOptions = {}): ResolvedPipeli
       }
     }
   }
-  const config = decodeMerged(merged)
+  const config = decodeConfig(merged)
 
   const sources: Record<string, ConfigSource> = {}
   for (const key of topLevelKeys) {
