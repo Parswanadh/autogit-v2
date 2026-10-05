@@ -87,4 +87,18 @@ describe("scripted model", () => {
     expect(call?.input).toBe("{}")
     expect(control.calls).toEqual([{ agent: "build", turn: 0, tool: "autogit_ping" }])
   })
+
+  test("scripted-model-unknown-key-fails-actionably", async () => {
+    const scriptPath = join(fixtures, "unknown-key.json")
+    const script = await loadScript(scriptPath)
+    let message = ""
+    try {
+      responseFor(script, "agent-a", 7, scriptPath)
+    } catch (error) {
+      message = (error as Error).message
+    }
+    expect(message).toContain("agent-a")
+    expect(message).toContain("7")
+    expect(message).toContain(scriptPath)
+  })
 })
