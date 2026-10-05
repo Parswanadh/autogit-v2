@@ -60,10 +60,13 @@ function loadLayer(layer: Exclude<ConfigSource, "default">, label: string, text:
     })
   }
   try {
-    const decoded = decodeLayer(raw) as Record<string, unknown>
+    // Decode validates types and enum values; the decoded result is discarded
+    // because its filled-in defaults would clobber lower layers during merge.
+    // Only keys the layer actually sets take part in the per-section merge.
+    decodeLayer(raw)
     const partial: Record<string, unknown> = {}
     for (const key of topLevelKeys) {
-      if (raw[key] !== undefined) partial[key] = decoded[key]
+      if (raw[key] !== undefined) partial[key] = raw[key]
     }
     return partial
   } catch (error) {
