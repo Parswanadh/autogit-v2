@@ -28,7 +28,7 @@ _None._
 | P1-03 | Artifact schemas and fixtures | in_progress | autogit-lead / p1-03-artifacts |
 | P1-05 | Host adapter over plugin ctx + fake host | in_progress | autogit-lead / p1-05-host |
 | P4-09 | Local Laya judge provider (127.0.0.1:19022) + judge wiring | review | autogit-lead / p4-09-laya |
-| P6-05 | Build monitor dashboard (agents dropdown + progress) | in_progress | autogit-lead / p6-05-monitor |
+| P6-05 | Build monitor dashboard (agents dropdown + progress) | review | autogit-lead / p6-05-monitor |
 
 ## Ready
 
