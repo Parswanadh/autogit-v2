@@ -26,4 +26,18 @@ describe("pipeline config defaults", () => {
     })
     expect(resolved.diagnostics).toEqual([])
   })
+
+  test("config-ignores-opencode-env-vars", () => {
+    const empty = mkdtempSync(path.join(tmpdir(), "autogit-isolation-"))
+    process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ debate: { maxRounds: 99 } })
+    process.env.OPENCODE_CONFIG_DIR = empty
+    try {
+      const resolved = resolvePipelineConfig({ globalDir: empty, projectDir: empty, contentEnv: "" })
+      expect(resolved.config.debate.maxRounds).toBe(2)
+      expect(resolved.layers).toEqual([])
+    } finally {
+      delete process.env.OPENCODE_CONFIG_CONTENT
+      delete process.env.OPENCODE_CONFIG_DIR
+    }
+  })
 })
