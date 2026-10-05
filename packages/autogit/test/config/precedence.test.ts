@@ -32,6 +32,7 @@ describe("pipeline config precedence", () => {
 
     const base = { globalDir, projectDir, configFile: explicit, contentEnv: "" }
     expect(resolvePipelineConfig({ ...base, project: false, contentEnv: "" }).config.debate.maxRounds).toBe(3)
+    expect(resolvePipelineConfig({ ...base }).config.debate.maxRounds).toBe(3)
     expect(resolvePipelineConfig({ globalDir, projectDir, contentEnv: "" }).config.debate.maxRounds).toBe(2)
     expect(resolvePipelineConfig({ ...base, contentEnv: content }).config.debate.maxRounds).toBe(4)
     expect(resolvePipelineConfig({ globalDir, projectDir: mkdtempSync(path.join(tmpdir(), "autogit-empty-")), contentEnv: "" }).config.debate.maxRounds).toBe(1)
