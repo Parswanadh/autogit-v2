@@ -4,63 +4,14 @@
   "properties": {
     "models": {
       "type": "object",
-      "properties": {
-        "fast": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1,
-          "description": "Ordered providerID/modelID[#variant] fallback list"
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
         },
-        "balanced": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1,
-          "description": "Ordered providerID/modelID[#variant] fallback list"
-        },
-        "powerful": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1,
-          "description": "Ordered providerID/modelID[#variant] fallback list"
-        },
-        "reasoning": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1,
-          "description": "Ordered providerID/modelID[#variant] fallback list"
-        },
-        "judge": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1,
-          "description": "Ordered providerID/modelID[#variant] fallback list"
-        },
-        "research": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1,
-          "description": "Ordered providerID/modelID[#variant] fallback list"
-        }
+        "description": "Ordered providerID/modelID[#variant] fallback list"
       },
-      "additionalProperties": false,
       "description": "Named model profiles (PRD §12)"
     },
     "policy": {

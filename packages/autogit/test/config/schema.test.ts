@@ -8,14 +8,7 @@ const decode = Schema.decodeUnknownSync(PipelineConfig, { onExcessProperty: "err
 describe("pipeline config schema", () => {
   test("decoding {} yields the PRD §13 defaults", () => {
     expect(decode({})).toEqual({
-      models: {
-        fast: ["opencode-go/qwen3.8-flash", "opencode-go/deepseek-v4-flash"],
-        balanced: ["opencode-go/glm-5.3", "opencode-go/kimi-k2.7-code"],
-        powerful: ["opencode-go/kimi-k2.7-code", "opencode-go/deepseek-v4-pro"],
-        reasoning: ["opencode-go/deepseek-v4-pro", "opencode-go/qwen3.8-max"],
-        judge: ["opencode-go/qwen3.8-max", "opencode-go/glm-5.3"],
-        research: ["opencode-go/muse-spark-1.3-contributor", "opencode-go/glm-5.3"],
-      },
+      models: {},
       policy: { freeOnly: false, denyModels: [] },
       research: { enabled: true, required: false, maxPapers: 12, minSources: 3, verifyCitations: true, fetchPaperText: true },
       debate: { panelSize: 3, maxPanelSize: 6, dynamicPanel: true, maxRounds: 2, consensusThreshold: 0.7, minProposals: 2 },
@@ -47,6 +40,12 @@ describe("pipeline config schema", () => {
 
   test("a wrong leaf type fails to decode", () => {
     expect(() => decode({ loop: { maxFixIterations: "six" } })).toThrow()
+  })
+
+  test("owner-defined model profiles survive decoding", () => {
+    expect(decode({ models: { cheap: ["opencode-go/qwen3.8-flash"] } }).models).toEqual({
+      cheap: ["opencode-go/qwen3.8-flash"],
+    })
   })
 
   test("config-json-schema-is-current", async () => {

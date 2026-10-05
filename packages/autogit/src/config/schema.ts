@@ -6,37 +6,22 @@ import { Effect, Schema } from "effect"
 const field = <S extends Schema.Top>(schema: S, value: S["Type"]) =>
   schema.pipe(Schema.withDecodingDefaultTypeKey(Effect.sync(() => structuredClone(value))))
 
-const profile = (value: string[]) =>
-  field(
-    Schema.Array(Schema.NonEmptyString)
-      .check(Schema.isMinLength(1))
-      .annotate({ description: "Ordered providerID/modelID[#variant] fallback list" }),
-    value,
-  )
-
 const count = (value: number) => field(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)), value)
 
 const fraction = (value: number) =>
   field(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)).check(Schema.isLessThanOrEqualTo(1)), value)
 
 const sections = {
+  // Owner-defined profiles (PRD §12): an open record, so custom names survive
+  // decoding and the generated JSON Schema; empty by default.
   models: field(
-    Schema.Struct({
-      fast: profile(["opencode-go/qwen3.8-flash", "opencode-go/deepseek-v4-flash"]),
-      balanced: profile(["opencode-go/glm-5.3", "opencode-go/kimi-k2.7-code"]),
-      powerful: profile(["opencode-go/kimi-k2.7-code", "opencode-go/deepseek-v4-pro"]),
-      reasoning: profile(["opencode-go/deepseek-v4-pro", "opencode-go/qwen3.8-max"]),
-      judge: profile(["opencode-go/qwen3.8-max", "opencode-go/glm-5.3"]),
-      research: profile(["opencode-go/muse-spark-1.3-contributor", "opencode-go/glm-5.3"]),
-    }).annotate({ description: "Named model profiles (PRD §12)" }),
-    {
-      fast: ["opencode-go/qwen3.8-flash", "opencode-go/deepseek-v4-flash"],
-      balanced: ["opencode-go/glm-5.3", "opencode-go/kimi-k2.7-code"],
-      powerful: ["opencode-go/kimi-k2.7-code", "opencode-go/deepseek-v4-pro"],
-      reasoning: ["opencode-go/deepseek-v4-pro", "opencode-go/qwen3.8-max"],
-      judge: ["opencode-go/qwen3.8-max", "opencode-go/glm-5.3"],
-      research: ["opencode-go/muse-spark-1.3-contributor", "opencode-go/glm-5.3"],
-    },
+    Schema.Record(
+      Schema.String,
+      Schema.Array(Schema.NonEmptyString).annotate({
+        description: "Ordered providerID/modelID[#variant] fallback list",
+      }),
+    ).annotate({ description: "Named model profiles (PRD §12)" }),
+    {},
   ),
   policy: field(
     Schema.Struct({
