@@ -218,9 +218,10 @@ tasks:
   - id: P1-05
     title: Host adapter over plugin ctx + fake host
     phase: P1
-    status: in_progress
+    status: review
     owner: autogit-lead
     branch: p1-05-host
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/5"
     agent: claude
     depends_on: [P0-08]
     paths: ["packages/autogit/src/host/**", "packages/autogit/test/host/**"]

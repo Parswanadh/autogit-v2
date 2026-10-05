@@ -26,7 +26,7 @@ _None._
 | P1-01 | Pipeline config — schema, discovery, merge, JSON Schema, `pipeline config --print` | in_progress | autogit-lead / p1-01-config |
 | P1-02 | Scripted model spike + test harness (ADR) | in_progress | autogit-lead / p1-02-scripted |
 | P1-03 | Artifact schemas and fixtures | in_progress | autogit-lead / p1-03-artifacts |
-| P1-05 | Host adapter over plugin ctx + fake host | in_progress | autogit-lead / p1-05-host |
+| P1-05 | Host adapter over plugin ctx + fake host | review | autogit-lead / p1-05-host |
 | P4-09 | Local Laya judge provider (127.0.0.1:19022) + judge wiring | review | autogit-lead / p4-09-laya |
 
 ## Ready
