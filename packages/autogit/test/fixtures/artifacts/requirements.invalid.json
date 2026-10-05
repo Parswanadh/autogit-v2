@@ -1,0 +1,16 @@
+{
+  "projectType": "mobile",
+  "language": "python",
+  "complexity": "moderate",
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "text": "The CLI prints a summary table of the run on completion",
+      "kind": "feature",
+      "priority": "must",
+      "acceptance": "Running the CLI on the sample project exits 0 and prints one table row per requirement"
+    }
+  ],
+  "successCriteria": "All must requirements pass their acceptance tests on a clean checkout",
+  "risks": []
+}

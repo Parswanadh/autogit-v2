@@ -1,0 +1,13 @@
+{
+  "issues": [
+    {
+      "id": "REV-1",
+      "file": "src/toy_attention/__init__.py",
+      "line": 42,
+      "category": "correctness",
+      "severity": "major",
+      "problem": "Division by zero when the key norm is zero",
+      "fix": "Add epsilon to the normaliser"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "code": "E302",
+  "severity": "info",
+  "file": "src/toy_attention/cli.py",
+  "line": 12
+}

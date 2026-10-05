@@ -1,0 +1,29 @@
+{
+  "projectName": "toy-attention",
+  "summary": "Minimal CLI reproducing the paper's core attention variant",
+  "layout": "monorepo",
+  "entry": {
+    "kind": "cli",
+    "command": "python -m toy_attention --text hello",
+    "expectedOutput": "attention weights table"
+  },
+  "files": [
+    {
+      "path": "src/toy_attention/__init__.py",
+      "purpose": "Core attention implementation",
+      "exports": [
+        {
+          "name": "attend",
+          "kind": "function",
+          "signature": "attend(q, k, v) -> Tensor",
+          "purpose": "Compute linear attention"
+        }
+      ],
+      "importsFromProject": [],
+      "externalDeps": ["numpy"]
+    }
+  ],
+  "algorithms": [],
+  "dependencies": [],
+  "traceability": {}
+}

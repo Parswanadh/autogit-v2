@@ -1,0 +1,7 @@
+{
+  "code": "E302",
+  "severity": "error",
+  "file": "src/toy_attention/cli.py",
+  "line": 12,
+  "message": "expected 2 blank lines, found 1"
+}

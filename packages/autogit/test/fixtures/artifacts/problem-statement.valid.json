@@ -1,0 +1,7 @@
+{
+  "statement": "Reproduce the paper's core method as a minimal runnable CLI",
+  "scope": ["core method", "toy demonstration", "README with citation"],
+  "nonGoals": ["full paper replication", "hyperparameter search"],
+  "citedSourceIds": ["src-linear-attention-survey"],
+  "rationale": "Keeps the build within budget while demonstrating the contribution"
+}

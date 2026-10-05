@@ -1,0 +1,14 @@
+{
+  "rootCause": "Zero-norm keys divide by zero in the normaliser",
+  "category": "numerical-stability",
+  "strategy": "patch",
+  "actions": [
+    {
+      "file": "src/toy_attention/__init__.py",
+      "action": "patch",
+      "instructions": "Add epsilon 1e-6 to the normaliser denominator"
+    }
+  ],
+  "confidence": 0.9,
+  "hash": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+}

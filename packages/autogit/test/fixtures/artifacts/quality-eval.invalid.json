@@ -1,0 +1,9 @@
+{
+  "completeness": 8,
+  "correctness": 7,
+  "alignment": 9,
+  "codeQuality": 7,
+  "overall": 7.75,
+  "priorityFixes": [],
+  "fallback": true
+}

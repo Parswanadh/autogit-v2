@@ -1,0 +1,33 @@
+{
+  "envKey": "python-3.12-ubuntu-2404",
+  "install": {
+    "name": "install",
+    "command": "pip install -e .",
+    "exitCode": 0,
+    "durationMs": 45300,
+    "timedOut": false,
+    "stdoutTail": "",
+    "stderrTail": ""
+  },
+  "findings": [],
+  "entry": {
+    "name": "entry",
+    "command": "python -m toy_attention --text hello",
+    "exitCode": 0,
+    "durationMs": 1200,
+    "timedOut": false,
+    "stdoutTail": "",
+    "stderrTail": ""
+  },
+  "tests": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "cases": []
+  },
+  "byRequirement": {},
+  "verdict": "pass-ish",
+  "signature": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+}

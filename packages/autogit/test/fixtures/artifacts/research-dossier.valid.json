@@ -1,0 +1,35 @@
+{
+  "summary": "Linear attention variants trade recall for speed; state-space models lead on the Long Range Arena",
+  "sources": [
+    {
+      "id": "src-linear-attention-survey",
+      "kind": "arxiv",
+      "ref": "2401.12345",
+      "title": "A Survey of Efficient Transformers",
+      "summary": "Catalogues linear-attention variants with benchmarks on Long Range Arena",
+      "relevance": 0.85
+    },
+    {
+      "id": "src-toy-transformer-impl",
+      "kind": "github",
+      "ref": "example/toy-transformer@9f2c4a1",
+      "title": "Minimal transformer in NumPy",
+      "summary": "Single-file reference implementation suitable for porting",
+      "relevance": 0.72
+    }
+  ],
+  "keyIdeas": ["low-rank attention approximation", "recurrent state compression"],
+  "openProblems": ["length generalisation beyond the training horizon"],
+  "implementations": [
+    {
+      "id": "src-toy-transformer-impl",
+      "kind": "github",
+      "ref": "example/toy-transformer@9f2c4a1",
+      "title": "Minimal transformer in NumPy",
+      "summary": "Single-file reference implementation suitable for porting",
+      "relevance": 0.72
+    }
+  ],
+  "benchmarks": ["Long Range Arena", "PG-19"],
+  "insufficient": false
+}

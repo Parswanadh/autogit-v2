@@ -1,0 +1,4 @@
+{
+  "summary": "Added epsilon to the normaliser; verification now passes",
+  "filesChanged": ["src/toy_attention/__init__.py"]
+}
