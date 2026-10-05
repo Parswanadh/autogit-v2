@@ -128,4 +128,19 @@ describe("fake host", () => {
       })
     }
   })
+
+  test("prompt with a progress message id fails across types", async () => {
+    const sut = makeFakeHost()
+    const sessionID = Session.ID.make("ses_fake_xtype_001")
+    await Effect.runPromise(
+      sut.createSession({ id: sessionID, agent: "fake-agent", model, title: "Types", metadata: {} }),
+    )
+    await Effect.runPromise(sut.postProgress(sessionID, "progress note"))
+    const synthetic = fakeInbox(sut, sessionID).find((message) => message.type === "synthetic")
+    if (synthetic === undefined) throw new Error("expected a progress message")
+    const failure = await Effect.runPromise(
+      Effect.flip(sut.prompt({ sessionID, id: synthetic.id, text: "steal the progress id" })),
+    )
+    expect(failure).toMatchObject({ _tag: "AutogitHost.IdConflict", id: synthetic.id })
+  })
 })
