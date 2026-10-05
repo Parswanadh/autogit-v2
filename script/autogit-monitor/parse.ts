@@ -1,4 +1,4 @@
-import type { DispatchRow, TaskProgress } from "./types"
+import type { DispatchRow, PhaseSummary, TaskProgress } from "./types"
 
 const DISPATCH_COLUMNS = 8
 
@@ -43,4 +43,29 @@ export function taskProgressFromLedger(doc: {
   return Object.fromEntries(
     doc.tasks.map((task) => [task.id, { id: task.id, title: task.title, status: task.status, phase: task.phase }]),
   )
+}
+
+/** Parses the STATUS.md Summary pipe table into per-phase counts. Skips separator/header rows; drops malformed rows. */
+export function parsePhaseSummary(markdown: string): PhaseSummary[] {
+  return markdown
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("|"))
+    .map((line) =>
+      line
+        .split("|")
+        .slice(1, -1)
+        .map((cell) => cell.trim()),
+    )
+    .filter((cells) => !isSeparator(cells))
+    .filter((cells) => cells[0]?.toLowerCase() !== "phase")
+    .filter((cells) => cells.length >= 6 && cells.slice(1, 6).every((cell) => /^\d+$/.test(cell)))
+    .map((cells) => ({
+      phase: cells[0],
+      done: Number(cells[1]),
+      active: Number(cells[2]),
+      blocked: Number(cells[3]),
+      open: Number(cells[4]),
+      total: Number(cells[5]),
+    }))
 }

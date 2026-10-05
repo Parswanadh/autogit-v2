@@ -1,4 +1,4 @@
-import type { DispatchRow, MonitorData } from "./types"
+import type { DispatchRow, MonitorData, PhaseSummary } from "./types"
 
 export function renderDashboard(data: MonitorData): string {
   return `<!doctype html>
@@ -13,10 +13,22 @@ export function renderDashboard(data: MonitorData): string {
   <body>
     <h1>AutoGIT build monitor</h1>
     <p class="generated">Generated at ${escapeHtml(data.generatedAt)}</p>
+    <h2>Phase summary</h2>
+    ${renderSummary(data.summary)}
     <h2>Agents</h2>
     ${renderRows(data)}
   </body>
 </html>`
+}
+
+function renderSummary(summary: PhaseSummary[]) {
+  if (summary.length === 0) return `<p class="empty">None</p>`
+  return `<table>
+      <thead><tr><th>Phase</th><th>Done</th><th>Active</th><th>Blocked</th><th>Open</th><th>Total</th></tr></thead>
+      <tbody>
+${summary.map((row) => `        <tr><td>${escapeHtml(row.phase)}</td><td>${row.done}</td><td>${row.active}</td><td>${row.blocked}</td><td>${row.open}</td><td>${row.total}</td></tr>`).join("\n")}
+      </tbody>
+    </table>`
 }
 
 function renderRows(data: MonitorData) {

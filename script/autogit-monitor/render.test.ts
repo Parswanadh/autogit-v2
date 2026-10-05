@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { parseDispatch, taskProgressFromLedger } from "./parse"
+import { parseDispatch, parsePhaseSummary, taskProgressFromLedger } from "./parse"
 import { renderDashboard } from "./render"
-import type { MonitorData } from "./types"
+import type { MonitorData, PhaseSummary } from "./types"
 
 const SAMPLE_DISPATCH = [
   "| Task | Branch | Worktree | Agent | task_id | PR | Started | State |",
@@ -54,5 +54,37 @@ describe("monitor dashboard AC1", () => {
     const html = renderDashboard({ rows: [], progress: {}, summary: [], generatedAt: "2026-10-05T00:00:00.000Z" })
     expect(html).toContain("None")
     expect(html).not.toContain("P1-01")
+  })
+})
+
+const SAMPLE_STATUS_SUMMARY = [
+  "| Phase | Done | Active | Blocked | Open | Total |",
+  "|---|---|---|---|---|---|",
+  "| P0 | 11 | 1 | 0 | 0 | 12 |",
+  "| P1 | 0 | 2 | 0 | 16 | 18 |",
+  "| P6 | 0 | 0 | 0 | 5 | 5 |",
+].join("\n")
+
+describe("monitor dashboard AC2", () => {
+  test("RendersPhaseSummaryCounts", () => {
+    const summary: PhaseSummary[] = [{ phase: "P6", done: 0, active: 0, blocked: 0, open: 5, total: 5 }]
+    const html = renderDashboard({ ...sampleData(), summary })
+    expect(html).toContain("<td>P6</td>")
+    expect(html).toContain("<td>0</td>")
+    expect(html).toContain("<td>5</td>")
+  })
+
+  test("SummaryMatchesStatusMdFixture", () => {
+    const summary = parsePhaseSummary(SAMPLE_STATUS_SUMMARY)
+    expect(summary).toEqual([
+      { phase: "P0", done: 11, active: 1, blocked: 0, open: 0, total: 12 },
+      { phase: "P1", done: 0, active: 2, blocked: 0, open: 16, total: 18 },
+      { phase: "P6", done: 0, active: 0, blocked: 0, open: 5, total: 5 },
+    ])
+    const html = renderDashboard({ ...sampleData(), summary })
+    expect(html).toContain("<td>P0</td>")
+    expect(html).toContain("<td>11</td>")
+    expect(html).toContain("<td>12</td>")
+    expect(html).toContain("<td>18</td>")
   })
 })
