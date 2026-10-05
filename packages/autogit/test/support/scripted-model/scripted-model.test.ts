@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test"
+import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { Plugin } from "@opencode/plugin/effect"
+import { AbsolutePath, Location, Model, OpenCode, Provider } from "@opencode/sdk/effect"
 import { Effect } from "effect"
 import { host } from "../../../../core/test/plugin/host"
+import { tmpdir } from "../../../../core/test/fixture/tmpdir"
 import { loadScript, responseFor } from "./script"
-import { registerScriptedModel } from "./provider"
+import { registerScriptedModel, type ScriptedModelControl } from "./provider"
 
 const fixtures = join(import.meta.dir, "fixtures")
 
@@ -101,4 +104,64 @@ describe("scripted model", () => {
     expect(message).toContain("7")
     expect(message).toContain(scriptPath)
   })
+
+  test("session-with-scripted-model-calls-tool-and-ends", async () => {
+    const directory = await tmpdir("autogit-scripted-")
+    try {
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const config = join(directory.path, "config")
+            yield* Effect.promise(() => mkdir(config))
+            const scriptPath = join(fixtures, "session-two-turn.json")
+            let control: ScriptedModelControl | undefined
+            const plugin = Plugin.define({
+              id: "autogit.scripted-test",
+              effect: (ctx) =>
+                Effect.gen(function* () {
+                  control = yield* registerScriptedModel(ctx, scriptPath)
+                }),
+            })
+            const opencode = yield* OpenCode.create({
+              config: {
+                directory: config,
+                project: false,
+                content: JSON.stringify({ model: "autogit-scripted/scripted-tool" }),
+              },
+            })
+            yield* opencode.plugin(plugin)
+            const location = Location.Ref.make({ directory: AbsolutePath.make(directory.path) })
+            const deadline = Date.now() + 15_000
+            while (true) {
+              const page = yield* opencode.model.list({ location })
+              if (page.data.some((model) => model.providerID === "autogit-scripted")) break
+              if (Date.now() > deadline) throw new Error("scripted model did not appear in model list")
+              yield* Effect.sleep("100 millis")
+            }
+            const session = yield* opencode.sessions.create({ location })
+            yield* opencode.sessions.switchModel({
+              sessionID: session.id,
+              model: Model.Ref.make({
+                providerID: Provider.ID.make("autogit-scripted"),
+                id: Model.ID.make("scripted-tool"),
+              }),
+            })
+            yield* opencode.sessions.prompt({
+              sessionID: session.id,
+              text: "Call the autogit_ping tool and report its result.",
+            })
+            yield* opencode.sessions.wait({ sessionID: session.id })
+            const info = yield* opencode.sessions.get({ sessionID: session.id })
+            expect(info.outcome).toBe("succeeded")
+            const messages = yield* opencode.sessions.context({ sessionID: session.id })
+            expect(JSON.stringify(messages)).toContain("autogit_ping")
+            expect(JSON.stringify(messages)).toContain("is installed")
+            expect(control?.calls).toEqual([{ agent: "build", turn: 0, tool: "autogit_ping" }])
+          }),
+        ),
+      )
+    } finally {
+      await directory[Symbol.asyncDispose]()
+    }
+  }, 60_000)
 })

@@ -2,7 +2,7 @@ import { Plugin } from "@opencode/plugin/effect"
 import { Model } from "@opencode/schema/model"
 import { Provider } from "@opencode/schema/provider"
 import { Effect, type Scope } from "effect"
-import { loadScript, responseFor } from "./script"
+import { loadScript, responseFor, type Script } from "./script"
 
 export interface ScriptedModelControl {
   readonly scriptPath: string
@@ -10,7 +10,12 @@ export interface ScriptedModelControl {
 }
 
 const providerIDValue = "autogit-scripted"
-const packageValue = "@autogit/scripted"
+// The generic internal SDK hook resolves every unmatched AISDK package through
+// the npm cache before ours runs, so a nonexistent package fails init with a
+// registry 404. Point the fake provider at a real installed AISDK package (its
+// SDK is constructed but never called: the language hook below wins) and record
+// the verdict in ADR-0003.
+const packageValue = "@ai-sdk/openai-compatible"
 const modelIDValue = "scripted-tool"
 const toolNameValue = "autogit_ping"
 
@@ -18,6 +23,18 @@ const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
   outputTokens: { total: 1, text: 0, reasoning: 0 },
 }
+
+interface SharedScript {
+  readonly script: Script
+  readonly calls: Array<{ agent: string; turn: number; tool: string }>
+  turn: number
+}
+
+// Plugin effects run once per booted Location, but a scripted run must route
+// turns in one global order (title generation and transient calls share the
+// process). Keep one entry per script path; spike runs use one script each, so
+// cross-run interference only matters between tests sharing a fixture file.
+const shared = new Map<string, SharedScript>()
 
 function isToolStep(step: { kind: string }): step is { kind: "tool"; tool: string; input: unknown } {
   return step.kind === "tool"
@@ -29,8 +46,10 @@ export function registerScriptedModel(
 ): Effect.Effect<ScriptedModelControl, never, Scope.Scope> {
   return Effect.gen(function* () {
     const script = yield* Effect.promise(() => loadScript(scriptPath))
-    const calls: Array<{ agent: string; turn: number; tool: string }> = []
-    const state = { turn: 0, toolIssued: false }
+    const existing = shared.get(scriptPath)
+    const entry: SharedScript =
+      existing ?? { script, calls: [], turn: 0 }
+    if (!existing) shared.set(scriptPath, entry)
     const providerID = Provider.ID.make(providerIDValue)
     const modelID = Model.ID.make(modelIDValue)
     yield* ctx.provider.transform((editor) => {
@@ -40,6 +59,7 @@ export function registerScriptedModel(
           name: "AutoGIT scripted model",
           activation: "enabled",
           package: `aisdk:${packageValue}`,
+          settings: { baseURL: "http://127.0.0.1:1" },
         },
         models: [Model.Info.default(providerID, modelID)],
       })
@@ -79,9 +99,9 @@ export function registerScriptedModel(
                     controller.close()
                     return
                   }
-                  const turn = state.turn
-                  state.turn += 1
-                  const step = responseFor(script, agent, turn, scriptPath)
+                  const turn = entry.turn
+                  entry.turn += 1
+                  const step = responseFor(entry.script, agent, turn, scriptPath)
                   if (!isToolStep(step)) {
                     controller.enqueue({ type: "text-start", id: `text-${turn}` })
                     controller.enqueue({ type: "text-delta", id: `text-${turn}`, delta: step.text })
@@ -94,8 +114,7 @@ export function registerScriptedModel(
                     controller.close()
                     return
                   }
-                  state.toolIssued = true
-                  calls.push({ agent, turn, tool: step.tool })
+                  entry.calls.push({ agent, turn, tool: step.tool })
                   controller.enqueue({
                     type: "tool-call",
                     toolCallId: `call-${turn}`,
@@ -114,6 +133,6 @@ export function registerScriptedModel(
         }
       }),
     )
-    return { scriptPath, calls }
+    return { scriptPath, calls: entry.calls }
   })
 }
