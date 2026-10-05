@@ -1,4 +1,4 @@
-import type { Effect } from "effect"
+import type { Effect, Schema } from "effect"
 import type { Session } from "@opencode/schema/session"
 import type { SessionMessage } from "@opencode/schema/session-message"
 import type { Model } from "@opencode/schema/model"
@@ -32,7 +32,7 @@ export interface AutogitHost {
   interrupt(sessionID: SessionID): Effect.Effect<void, unknown>
   postProgress(runSessionID: SessionID, text: string): Effect.Effect<void, unknown>
   kv: {
-    get(key: string): Effect.Effect<unknown | undefined, unknown>
+    get(key: string): Effect.Effect<Schema.Json | undefined, unknown>
     set(key: string, value: unknown): Effect.Effect<void, unknown>
     scan(prefix: string): Effect.Effect<ReadonlyArray<{ key: string; value: unknown }>, unknown>
   }

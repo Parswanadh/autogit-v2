@@ -27,7 +27,7 @@ export interface FakeMessage {
 interface State {
   sessions: Map<SessionID, Session.Info>
   messages: Map<string, FakeMessage & { readonly sessionID: SessionID }>
-  kv: Map<string, unknown>
+  kv: Map<string, Schema.Json>
 }
 
 const states = new WeakMap<AutogitHost, State>()
