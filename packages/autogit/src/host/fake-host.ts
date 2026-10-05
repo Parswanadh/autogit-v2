@@ -14,6 +14,10 @@ export class IdConflict extends Data.TaggedError("AutogitHost.IdConflict")<{
   readonly sessionID: SessionID
 }> {}
 
+export class SessionNotFound extends Data.TaggedError("AutogitHost.SessionNotFound")<{
+  readonly sessionID: SessionID
+}> {}
+
 export interface FakeMessage {
   readonly id: MessageID
   readonly type: "user" | "synthetic"
@@ -70,7 +74,7 @@ export function makeFakeHost(): AutogitHost {
     prompt: (input) =>
       Effect.gen(function* () {
         if (state.sessions.get(input.sessionID) === undefined)
-          return yield* Effect.fail(new Error(`Session not found: ${input.sessionID}`))
+          return yield* new SessionNotFound({ sessionID: input.sessionID })
         const existing = state.messages.get(input.id)
         if (existing === undefined) {
           state.messages.set(input.id, {
@@ -87,27 +91,27 @@ export function makeFakeHost(): AutogitHost {
     waitIdle: (sessionID) =>
       Effect.gen(function* () {
         const session = state.sessions.get(sessionID)
-        if (session === undefined) return yield* Effect.fail(new Error(`Session not found: ${sessionID}`))
+        if (session === undefined) return yield* new SessionNotFound({ sessionID })
         if (session.outcome === undefined)
           state.sessions.set(sessionID, { ...session, outcome: "succeeded", time: { ...session.time, idle: now() } })
       }),
     getSession: (sessionID) =>
       Effect.gen(function* () {
         const session = state.sessions.get(sessionID)
-        if (session === undefined) return yield* Effect.fail(new Error(`Session not found: ${sessionID}`))
+        if (session === undefined) return yield* new SessionNotFound({ sessionID })
         return session
       }),
     interrupt: (sessionID) =>
       Effect.gen(function* () {
         const session = state.sessions.get(sessionID)
-        if (session === undefined) return yield* Effect.fail(new Error(`Session not found: ${sessionID}`))
+        if (session === undefined) return yield* new SessionNotFound({ sessionID })
         if (session.outcome === undefined)
           state.sessions.set(sessionID, { ...session, outcome: "interrupted", time: { ...session.time, idle: now() } })
       }),
     postProgress: (runSessionID, text) =>
       Effect.gen(function* () {
         if (state.sessions.get(runSessionID) === undefined)
-          return yield* Effect.fail(new Error(`Session not found: ${runSessionID}`))
+          return yield* new SessionNotFound({ sessionID: runSessionID })
         const id = SessionMessage.ID.create()
         state.messages.set(id, { id, sessionID: runSessionID, type: "synthetic", text })
       }),

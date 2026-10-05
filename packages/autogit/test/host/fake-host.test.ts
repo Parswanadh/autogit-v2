@@ -109,4 +109,23 @@ describe("fake host", () => {
     })
     expect(await Effect.runPromise(sut.kv.get("dropped"))).toBeUndefined()
   })
+
+  test("unknown sessions fail with SessionNotFound", async () => {
+    const sut = makeFakeHost()
+    const sessionID = Session.ID.make("ses_fake_missing_001")
+    const id = SessionMessage.ID.make("msg_fake_missing_001")
+    const attempts = [
+      sut.getSession(sessionID),
+      sut.waitIdle(sessionID),
+      sut.interrupt(sessionID),
+      sut.prompt({ sessionID, id, text: "nowhere" }),
+      sut.postProgress(sessionID, "nowhere"),
+    ]
+    for (const attempt of attempts) {
+      expect(await Effect.runPromise(Effect.flip(attempt))).toMatchObject({
+        _tag: "AutogitHost.SessionNotFound",
+        sessionID,
+      })
+    }
+  })
 })
