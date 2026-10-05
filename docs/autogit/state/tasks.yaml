@@ -184,7 +184,7 @@ tasks:
   - id: P1-02
     title: Scripted model spike + test harness (ADR)
     phase: P1
-    status: review
+    status: done
     owner: autogit-lead
     branch: p1-02-scripted
     pr: "https://github.com/Parswanadh/autogit-v2/pull/6"
