@@ -28,6 +28,12 @@ export interface ResolvedPipelineConfig {
   readonly layers: ReadonlyArray<Exclude<ConfigSource, "default">>
 }
 
+export class MalformedLayerError extends Schema.TaggedError<MalformedLayerError>()("Autogit.MalformedLayerError", {
+  layer: Schema.Literals(["global", "project", "file", "content"]),
+  label: Schema.String,
+  reason: Schema.String,
+}) {}
+
 // Reads the highest-precedence layer for a future CLI caller. The loader
 // itself takes `contentEnv` explicitly so tests stay hermetic.
 export function readEnvContent(): string | undefined {
@@ -54,8 +60,10 @@ function loadLayer(layer: Exclude<ConfigSource, "default">, label: string, text:
   try {
     raw = parseJsonc(text)
   } catch (error) {
-    throw Object.assign(new Error(`pipeline config ${layer} (${label}): ${error instanceof Error ? error.message : String(error)}`), {
-      diagnostic: true,
+    throw new MalformedLayerError({
+      layer,
+      label,
+      reason: error instanceof Error ? error.message : String(error),
     })
   }
   try {
@@ -92,8 +100,8 @@ export function resolvePipelineConfig(options: LoadOptions = {}): ResolvedPipeli
     try {
       partials.push({ layer, value: loadLayer(layer, label, text) })
     } catch (error) {
-      if (error instanceof Error && (error as { diagnostic?: unknown }).diagnostic === true) {
-        diagnostics.push({ layer, message: error.message })
+      if (error instanceof MalformedLayerError) {
+        diagnostics.push({ layer: error.layer, message: `pipeline config ${error.layer} (${error.label}): ${error.reason}` })
         return
       }
       throw error
