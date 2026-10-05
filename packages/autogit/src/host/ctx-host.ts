@@ -8,16 +8,21 @@ import type { AutogitHost } from "./interface.ts"
 export function makeCtxHost(ctx: Plugin.Context): AutogitHost {
   return {
     createSession: (input) =>
-      ctx.session.create({
-        id: input.id,
-        parentID: input.parentID,
-        agent: Agent.ID.make(input.agent),
-        model: input.model,
-        title: input.title,
-        location: input.location === undefined ? undefined : { directory: AbsolutePath.make(input.location.directory) },
-        metadata: input.metadata as Session.Metadata,
-        permissions: input.permissions,
-      }),
+      Schema.decodeUnknownEffect(Session.Metadata)(input.metadata).pipe(
+        Effect.flatMap((metadata) =>
+          ctx.session.create({
+            id: input.id,
+            parentID: input.parentID,
+            agent: Agent.ID.make(input.agent),
+            model: input.model,
+            title: input.title,
+            location:
+              input.location === undefined ? undefined : { directory: AbsolutePath.make(input.location.directory) },
+            metadata,
+            permissions: input.permissions,
+          }),
+        ),
+      ),
     prompt: (input) =>
       ctx.session.prompt({ sessionID: input.sessionID, id: input.id, text: input.text }).pipe(Effect.asVoid),
     waitIdle: (sessionID) => ctx.session.wait({ sessionID }),
@@ -27,7 +32,10 @@ export function makeCtxHost(ctx: Plugin.Context): AutogitHost {
       ctx.session.synthetic({ sessionID: runSessionID, text, resume: false }).pipe(Effect.asVoid),
     kv: {
       get: (key) => ctx.storage.get(key),
-      set: (key, value) => ctx.storage.set(key, value as Schema.Json),
+      set: (key, value) =>
+        Schema.decodeUnknownEffect(Schema.Json)(value).pipe(
+          Effect.flatMap((json) => ctx.storage.set(key, json)),
+        ),
       scan: (prefix) =>
         ctx.storage
           .scan({ prefix })

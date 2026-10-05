@@ -1,4 +1,4 @@
-import { Data, DateTime, Effect } from "effect"
+import { Data, DateTime, Effect, Schema } from "effect"
 import { AbsolutePath } from "@opencode/schema"
 import { Agent } from "@opencode/schema/agent"
 import { Location } from "@opencode/schema/location"
@@ -40,29 +40,33 @@ export function makeFakeHost(): AutogitHost {
   const state: State = { sessions: new Map(), messages: new Map(), kv: new Map() }
   const host: AutogitHost = {
     createSession: (input) =>
-      Effect.sync(() => {
-        const existing = state.sessions.get(input.id)
-        if (existing !== undefined) return existing
-        const created = now()
-        const info = Session.Info.make({
-          id: input.id,
-          projectID: Project.ID.make("autogit-fake"),
-          cost: Money.USD.make(0),
-          tokens: zeroTokens(),
-          time: { created, updated: created },
-          location: Location.Ref.make({
-            directory: AbsolutePath.make(input.location?.directory ?? "/tmp/autogit-fake"),
+      Schema.decodeUnknownEffect(Session.Metadata)(input.metadata).pipe(
+        Effect.flatMap((metadata) =>
+          Effect.sync(() => {
+            const existing = state.sessions.get(input.id)
+            if (existing !== undefined) return existing
+            const created = now()
+            const info = Session.Info.make({
+              id: input.id,
+              projectID: Project.ID.make("autogit-fake"),
+              cost: Money.USD.make(0),
+              tokens: zeroTokens(),
+              time: { created, updated: created },
+              location: Location.Ref.make({
+                directory: AbsolutePath.make(input.location?.directory ?? "/tmp/autogit-fake"),
+              }),
+              agent: Agent.ID.make(input.agent),
+              model: input.model,
+              title: input.title,
+              metadata,
+              ...(input.parentID === undefined ? {} : { parentID: input.parentID }),
+              ...(input.permissions === undefined ? {} : { permissions: input.permissions }),
+            })
+            state.sessions.set(input.id, info)
+            return info
           }),
-          agent: Agent.ID.make(input.agent),
-          model: input.model,
-          title: input.title,
-          metadata: input.metadata as Session.Metadata,
-          ...(input.parentID === undefined ? {} : { parentID: input.parentID }),
-          ...(input.permissions === undefined ? {} : { permissions: input.permissions }),
-        })
-        state.sessions.set(input.id, info)
-        return info
-      }),
+        ),
+      ),
     prompt: (input) =>
       Effect.gen(function* () {
         if (state.sessions.get(input.sessionID) === undefined)
@@ -110,9 +114,13 @@ export function makeFakeHost(): AutogitHost {
     kv: {
       get: (key) => Effect.sync(() => state.kv.get(key)),
       set: (key, value) =>
-        Effect.sync(() => {
-          state.kv.set(key, value)
-        }),
+        Schema.decodeUnknownEffect(Schema.Json)(value).pipe(
+          Effect.flatMap((json) =>
+            Effect.sync(() => {
+              state.kv.set(key, json)
+            }),
+          ),
+        ),
       scan: (prefix) =>
         Effect.sync(() =>
           [...state.kv.entries()]

@@ -140,4 +140,47 @@ describe("ctx host", () => {
     expect(calls.storageScan[0]).toMatchObject({ prefix: "greet" })
     expect(calls.modelList.length).toBe(1)
   })
+
+  test("rejects non-JSON metadata and kv values before delegating", async () => {
+    const recorded: { create: unknown[]; set: unknown[] } = { create: [], set: [] }
+    const ctx = host({
+      session: {
+        create: (input) => {
+          recorded.create.push(input)
+          return Effect.die(new Error("must not delegate"))
+        },
+      },
+      storage: {
+        get: () => Effect.succeed(undefined),
+        set: (key, value) => {
+          recorded.set.push([key, value])
+          return Effect.void
+        },
+        remove: () => Effect.void,
+        scan: () => Effect.succeed({ entries: [] }),
+      },
+    })
+    const sut = makeCtxHost(ctx)
+
+    const metadata = await Effect.runPromise(
+      Effect.flip(
+        sut.createSession({
+          id: Session.ID.make("ses_ctx_json_001"),
+          agent: "ctx-agent",
+          model: Model.Ref.make({
+            id: Model.ID.make("ctx-model"),
+            providerID: Provider.ID.make("ctx-provider"),
+          }),
+          title: "Bad",
+          metadata: { oops: undefined },
+        }),
+      ),
+    )
+    expect(metadata).toMatchObject({ _tag: "SchemaError" })
+    expect(recorded.create).toEqual([])
+    expect(await Effect.runPromise(Effect.flip(sut.kv.set("dropped", undefined)))).toMatchObject({
+      _tag: "SchemaError",
+    })
+    expect(recorded.set).toEqual([])
+  })
 })

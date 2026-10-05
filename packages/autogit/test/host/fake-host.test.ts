@@ -89,4 +89,24 @@ describe("fake host", () => {
     expect(typeof settled.cost).toBe("number")
     expect(settled.tokens).toMatchObject({ input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } })
   })
+
+  test("rejects non-JSON metadata and kv values at the boundary", async () => {
+    const sut = makeFakeHost()
+    const metadata = await Effect.runPromise(
+      Effect.flip(
+        sut.createSession({
+          id: Session.ID.make("ses_fake_json_001"),
+          agent: "fake-agent",
+          model,
+          title: "Bad",
+          metadata: { oops: undefined },
+        }),
+      ),
+    )
+    expect(metadata).toMatchObject({ _tag: "SchemaError" })
+    expect(await Effect.runPromise(Effect.flip(sut.kv.set("dropped", undefined)))).toMatchObject({
+      _tag: "SchemaError",
+    })
+    expect(await Effect.runPromise(sut.kv.get("dropped"))).toBeUndefined()
+  })
 })
