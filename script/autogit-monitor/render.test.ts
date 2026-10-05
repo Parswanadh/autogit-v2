@@ -88,3 +88,23 @@ describe("monitor dashboard AC2", () => {
     expect(html).toContain("<td>18</td>")
   })
 })
+
+describe("monitor dashboard AC3", () => {
+  test("AgentFilterShowsOnlySelected", () => {
+    const html = renderDashboard(sampleData(), { selectedAgent: "claude" })
+    expect(html).toContain("P4-09")
+    expect(html).not.toContain("P1-01")
+    expect(html).not.toContain("P1-03")
+    expect(html).toContain('<select name="agent"')
+    expect(html).toContain("?agent=")
+  })
+
+  test("UnknownAgentShowsEmptyWithList", () => {
+    const html = renderDashboard(sampleData(), { selectedAgent: "nobody" })
+    expect(html).toContain("None")
+    expect(html).not.toContain("P1-01")
+    expect(html).toContain("any")
+    expect(html).toContain("opencode")
+    expect(html).toContain("claude")
+  })
+})

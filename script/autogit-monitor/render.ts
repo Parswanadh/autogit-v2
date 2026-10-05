@@ -1,6 +1,9 @@
 import type { DispatchRow, MonitorData, PhaseSummary } from "./types"
 
-export function renderDashboard(data: MonitorData): string {
+export function renderDashboard(data: MonitorData, options?: { selectedAgent?: string }): string {
+  const agents = [...new Set(data.rows.map((row) => row.agent))].sort()
+  const selected = options?.selectedAgent?.trim() ? options.selectedAgent : undefined
+  const visible = selected ? data.rows.filter((row) => row.agent === selected) : data.rows
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -16,9 +19,22 @@ export function renderDashboard(data: MonitorData): string {
     <h2>Phase summary</h2>
     ${renderSummary(data.summary)}
     <h2>Agents</h2>
-    ${renderRows(data)}
+    ${renderFilter(agents, selected)}
+    ${renderRows({ ...data, rows: visible })}
+    <script>var SELECTED_AGENT=${scriptString(selected ?? "")};</script>
   </body>
 </html>`
+}
+
+function renderFilter(agents: string[], selected: string | undefined) {
+  const option = (value: string, label: string) =>
+    `<option value="${escapeHtml(value)}"${value === (selected ?? "") ? " selected" : ""}>${escapeHtml(label)}</option>`
+  const unknown = selected && !agents.includes(selected) ? option(selected, selected) : ""
+  return `<form method="get" action="/">
+      <label>Agent: <select name="agent" onchange="this.form.submit()">${option("", "All agents")}${agents.map((agent) => option(agent, agent)).join("")}${unknown}</select></label>
+      <noscript><button type="submit">Filter</button></noscript>
+      <a href="?agent=">Show all</a>
+    </form>`
 }
 
 function renderSummary(summary: PhaseSummary[]) {
@@ -58,6 +74,10 @@ function escapeHtml(value: string) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;")
+}
+
+function scriptString(value: string) {
+  return JSON.stringify(value).replaceAll("<", "\\u003c")
 }
 
 const STYLES = `
