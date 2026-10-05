@@ -183,4 +183,17 @@ describe("ctx host", () => {
     })
     expect(recorded.set).toEqual([])
   })
+
+  test("propagates model catalog failures instead of masking them", async () => {
+    const ctx = host({
+      model: {
+        list: () => Effect.fail(new Error("catalog down")),
+        default: () => Effect.die(new Error("unused model.default")),
+        transform: () => Effect.die(new Error("unused model.transform")),
+        reload: () => Effect.void,
+      },
+    })
+    const failure = await Effect.runPromise(Effect.flip(makeCtxHost(ctx).availableModels()))
+    expect(failure).toMatchObject({ message: "catalog down" })
+  })
 })

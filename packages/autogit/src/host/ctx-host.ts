@@ -43,7 +43,7 @@ export function makeCtxHost(ctx: Plugin.Context): AutogitHost {
     },
     // Stub pending P1-11 RPC event channel; currently a no-op.
     emit: () => Effect.void,
-    // Reads the model catalog via ctx; returns [] when unavailable (P1-07 owns the fallback).
-    availableModels: () => ctx.model.list().pipe(Effect.map((page) => page.data), Effect.orElseSucceed(() => [])),
+    // Reads the model catalog via ctx and propagates failures; P1-07 owns the fallback.
+    availableModels: () => ctx.model.list().pipe(Effect.map((page) => page.data)),
   }
 }
