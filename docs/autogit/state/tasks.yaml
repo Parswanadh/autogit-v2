@@ -172,9 +172,10 @@ tasks:
   - id: P1-01
     title: Pipeline config — schema, discovery, merge, JSON Schema, `pipeline config --print`
     phase: P1
-    status: in_progress
+    status: review
     owner: autogit-lead
     branch: p1-01-config
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/1"
     agent: any
     depends_on: [P0-08]
     paths: ["packages/autogit/src/config/**", "packages/autogit/schema/**", "packages/autogit/test/config/**"]
