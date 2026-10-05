@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Schema } from "effect"
 import { PipelineConfig } from "../../src/config/schema"
+import { generatePipelineSchemaJson } from "../../src/config/generate-json-schema"
 
 const decode = Schema.decodeUnknownSync(PipelineConfig, { onExcessProperty: "error" })
 
@@ -46,5 +47,19 @@ describe("pipeline config schema", () => {
 
   test("a wrong leaf type fails to decode", () => {
     expect(() => decode({ loop: { maxFixIterations: "six" } })).toThrow()
+  })
+
+  test("config-json-schema-is-current", async () => {
+    const generated = generatePipelineSchemaJson()
+    const target = new URL("../../schema/pipeline.schema.json", import.meta.url)
+    const checkedIn = await Bun.file(target).text()
+    expect(
+      generated === checkedIn
+        ? generated
+        : `stale schema — run \`bun run ./src/config/generate-json-schema.ts\` from packages/autogit`,
+    ).toBe(checkedIn)
+    const parsed = JSON.parse(checkedIn) as { $schema?: unknown; title?: unknown }
+    expect(parsed.$schema).toBe("https://json-schema.org/draft/2020-12/schema")
+    expect(parsed.title).toBe("PipelineConfig")
   })
 })

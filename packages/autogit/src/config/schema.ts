@@ -163,9 +163,13 @@ const sections = {
 
 export const PipelineConfig = Schema.Struct(sections).annotate({
   description: "AutoGIT pipeline configuration (PRD §13)",
-  title: "AutoGIT pipeline.jsonc",
+  title: "PipelineConfig",
 })
 
 export type PipelineConfig = typeof PipelineConfig.Type
+
+export const PipelineConfigId = "Autogit.PipelineConfig" as const
+
+export const PipelineDefaults: PipelineConfig = Schema.decodeUnknownSync(PipelineConfig)({})
 
 export const topLevelKeys = Object.keys(sections) as (keyof typeof sections)[]

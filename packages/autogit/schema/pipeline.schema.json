@@ -1,0 +1,434 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "models": {
+      "type": "object",
+      "properties": {
+        "fast": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Ordered providerID/modelID[#variant] fallback list"
+        },
+        "balanced": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Ordered providerID/modelID[#variant] fallback list"
+        },
+        "powerful": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Ordered providerID/modelID[#variant] fallback list"
+        },
+        "reasoning": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Ordered providerID/modelID[#variant] fallback list"
+        },
+        "judge": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Ordered providerID/modelID[#variant] fallback list"
+        },
+        "research": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Ordered providerID/modelID[#variant] fallback list"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Named model profiles (PRD §12)"
+    },
+    "policy": {
+      "type": "object",
+      "properties": {
+        "freeOnly": {
+          "type": "boolean"
+        },
+        "denyModels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "Global model policy"
+    },
+    "research": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "maxPapers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minSources": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "verifyCitations": {
+          "type": "boolean"
+        },
+        "fetchPaperText": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Research node behaviour"
+    },
+    "debate": {
+      "type": "object",
+      "properties": {
+        "panelSize": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxPanelSize": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dynamicPanel": {
+          "type": "boolean"
+        },
+        "maxRounds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "consensusThreshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "Infinity",
+                "-Infinity",
+                "NaN"
+              ]
+            }
+          ]
+        },
+        "minProposals": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "description": "Debate phase behaviour"
+    },
+    "codegen": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string",
+          "enum": [
+            "python"
+          ]
+        },
+        "layout": {
+          "type": "string",
+          "enum": [
+            "flat"
+          ]
+        },
+        "acceptanceTestsFirst": {
+          "type": "boolean"
+        },
+        "useSubagents": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Code generation behaviour"
+    },
+    "verify": {
+      "type": "object",
+      "properties": {
+        "isolation": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "process",
+            "bwrap",
+            "docker"
+          ]
+        },
+        "installTimeoutSec": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entryTimeoutSec": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "testTimeoutSec": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "networkDuringRun": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Sandbox verification behaviour (PRD §11)"
+    },
+    "loop": {
+      "type": "object",
+      "properties": {
+        "maxFixIterations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxReviewCycles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxEvalRounds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxTestAmendments": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stagnationThreshold": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxAttempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxSubmitNudges": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "description": "Build-loop caps"
+    },
+    "timeouts": {
+      "type": "object",
+      "properties": {
+        "defaultNodeSec": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "implementSec": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fixSec": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "description": "Per-node timeouts in seconds"
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "maxWallClockMin": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxCostUSD": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maxTokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "Run budgets; null limits never trigger"
+    },
+    "gates": {
+      "type": "object",
+      "properties": {
+        "qualityThreshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "Infinity",
+                "-Infinity",
+                "NaN"
+              ]
+            }
+          ]
+        },
+        "goalCoverage": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "Infinity",
+                "-Infinity",
+                "NaN"
+              ]
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "Publish gate thresholds"
+    },
+    "package": {
+      "type": "object",
+      "properties": {
+        "license": {
+          "type": "string"
+        },
+        "includeRunReport": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Packaging behaviour"
+    },
+    "publish": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "local",
+            "github"
+          ]
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "private",
+            "public"
+          ]
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requireApproval": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Publishing behaviour"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "runsDir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exportDir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "Output directories; null runsDir means ${data}/runs"
+    },
+    "concurrency": {
+      "type": "object",
+      "properties": {
+        "fanout": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "description": "Fanout and parallel-run limits"
+    }
+  },
+  "additionalProperties": false,
+  "title": "PipelineConfig",
+  "description": "AutoGIT pipeline configuration (PRD §13)"
+}
