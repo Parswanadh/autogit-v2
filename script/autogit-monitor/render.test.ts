@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { parseDispatch, parsePhaseSummary, taskProgressFromLedger } from "./parse"
 import { renderDashboard } from "./render"
+import { createMonitorResponse } from "./serve"
 import type { MonitorData, PhaseSummary } from "./types"
 
 const SAMPLE_DISPATCH = [
@@ -106,5 +107,77 @@ describe("monitor dashboard AC3", () => {
     expect(html).toContain("any")
     expect(html).toContain("opencode")
     expect(html).toContain("claude")
+  })
+})
+
+describe("monitor dashboard AC4", () => {
+  test("EscapesHtmlInAllFields", () => {
+    const hostile = '<script>alert("x")</script>'
+    const data: MonitorData = {
+      rows: [
+        {
+          task: hostile,
+          branch: '&<>"\'',
+          worktree: "<b>",
+          agent: '"onmouseover="',
+          taskId: "x",
+          pr: "https://example.com/?a=1&b=2",
+          started: "<",
+          state: ">",
+        },
+      ],
+      progress: { [hostile]: { id: hostile, title: "<img src=x>", status: "in_progress", phase: "<P1>" } },
+      summary: [{ phase: "<P6>", done: 0, active: 0, blocked: 0, open: 1, total: 1 }],
+      generatedAt: "<now>",
+    }
+    const html = renderDashboard(data)
+    expect(html).not.toContain('<script>alert("x")</script>')
+    expect(html).not.toContain("<img src=x>")
+    expect(html).toContain("&amp;")
+    expect(html).toContain("&lt;")
+    expect(html).toContain("&gt;")
+    expect(html).toContain("&quot;")
+    expect(html).toContain("&#39;")
+    expect(html).toContain("https://example.com/?a=1&amp;b=2")
+  })
+
+  test("ScriptContextEscapesLt", () => {
+    const html = renderDashboard(sampleData(), { selectedAgent: "<img>" })
+    expect(html).toContain("\\u003c")
+    const script = html.split("<script>")[1].split("</script>")[0]
+    expect(script).not.toContain("<")
+  })
+
+  test("ServerBindsLoopbackOnly", async () => {
+    const source = await Bun.file(`${import.meta.dir}/serve.ts`).text()
+    expect(source).toContain('hostname: "127.0.0.1"')
+    expect(source).not.toContain("0.0.0.0")
+    const response = createMonitorResponse("/?agent=claude", sampleData())
+    expect(response.status).toBe(200)
+    expect(response.headers["Content-Type"]).toContain("text/html")
+    expect(response.body).toContain("P4-09")
+    expect(response.body).not.toContain("P1-01")
+  })
+
+  test("SourceContainsNoForbiddenLiterals", async () => {
+    const forbidden = [
+      "493" + "74",
+      "493" + "75",
+      "0x" + "c0de",
+      "0x" + "c0df",
+      ".con" + "fig/opencode",
+      ".local" + "/share/opencode",
+      ".local" + "/state/opencode",
+      ".cac" + "he/opencode",
+      "/.op" + "encode",
+    ]
+    const glob = new Bun.Glob("*.ts")
+    const files: string[] = []
+    for await (const entry of glob.scan({ cwd: import.meta.dir, onlyFiles: true })) files.push(entry)
+    expect(files.length).toBeGreaterThan(0)
+    for (const entry of files) {
+      const source = await Bun.file(`${import.meta.dir}/${entry}`).text()
+      for (const literal of forbidden) expect(source, `${entry} contains ${literal}`).not.toContain(literal)
+    }
   })
 })
