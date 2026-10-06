@@ -198,7 +198,7 @@ tasks:
   - id: P1-03
     title: Artifact schemas and fixtures
     phase: P1
-    status: review
+    status: done
     owner: autogit-lead
     branch: p1-03-artifacts
     pr: "https://github.com/Parswanadh/autogit-v2/pull/7"

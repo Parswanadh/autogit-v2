@@ -5,6 +5,5 @@ Written by the lead only. One row per implementer or reviewer launch, so a resta
 | Task | Branch | Worktree | Agent | task_id | PR | Started | State |
 |---|---|---|---|---|---|---|---|
 | P1-01 | p1-01-config | .worktrees/p1-01-config | any | ses_ef502bf4affe6TbVEe4yE1FLg6 | https://github.com/Parswanadh/autogit-v2/pull/1 | 2026-10-05 | review |
-| P1-03 | p1-03-artifacts | .worktrees/p1-03-artifacts | opencode | ses_ef502beefffeXoxiveMP2qpGfI | https://github.com/Parswanadh/autogit-v2/pull/7 | 2026-10-05 | review |
 | P6-06 | p6-06-retry-flake | .worktrees/p6-06-retry-flake | agy | ses_eede15efbffeqH9v7Ua8YKI7F6 | - | 2026-10-06 | in_progress |
 | P4-09 | p4-09-laya | .worktrees/p4-09-laya | claude | ses_ef803cc26ffeERMYfFWxSWR31o | https://github.com/Parswanadh/autogit-v2/pull/2 | 2026-10-04 | review |
