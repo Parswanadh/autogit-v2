@@ -1,0 +1,8 @@
+{
+  "tests": [
+    { "nodeId": "test-attend-shape", "file": "tests/test_attend.py", "reqIds": ["REQ-2"] },
+    { "nodeId": "test-cli-smoke", "file": "tests/test_cli.py", "reqIds": ["REQ-1", "REQ-2"] }
+  ],
+  "runCommand": "python -m pytest -q",
+  "redCheck": { "collected": 2, "failedOrErrored": 2 }
+}

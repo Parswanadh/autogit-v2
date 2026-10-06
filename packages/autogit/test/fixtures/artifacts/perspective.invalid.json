@@ -1,0 +1,8 @@
+{
+  "id": "perp-pragmatist",
+  "name": 42,
+  "role": "Staff engineer",
+  "expertise": "shipping small CLIs",
+  "focus": ["simplicity"],
+  "criteria": ["fewest moving parts"]
+}

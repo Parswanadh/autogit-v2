@@ -1,0 +1,8 @@
+{
+  "requirements": [
+    { "id": "REQ-1", "status": "implemented", "evidence": ["src/toy_attention/cli.py:10"] },
+    { "id": "REQ-2", "status": "partial", "evidence": ["src/toy_attention/__init__.py:42"] }
+  ],
+  "demoRunnable": true,
+  "fallback": false
+}

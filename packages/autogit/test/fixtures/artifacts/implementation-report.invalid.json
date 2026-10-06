@@ -1,0 +1,4 @@
+{
+  "summary": "Ported the core loop and the CLI entry point",
+  "filesChanged": "src/toy_attention/__init__.py"
+}

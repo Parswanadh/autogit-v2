@@ -1,0 +1,12 @@
+{
+  "proposalId": "proposal-delta-1",
+  "reviewerPerspectiveId": "perp-skeptic",
+  "round": 1,
+  "assessment": "needs-work",
+  "strengths": ["small scope"],
+  "weaknesses": ["no error analysis"],
+  "concerns": ["numerical drift is untested"],
+  "suggestions": ["add a tolerance check against the reference"],
+  "feasibility": 0.6,
+  "recommendation": "revise"
+}

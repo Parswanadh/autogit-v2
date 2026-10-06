@@ -1,0 +1,38 @@
+{
+  "projectName": "toy-attention",
+  "summary": "Minimal CLI reproducing the paper's core attention variant",
+  "layout": "flat",
+  "entry": {
+    "kind": "cli",
+    "command": "python -m toy_attention --text hello",
+    "expectedOutput": "attention weights table"
+  },
+  "files": [
+    {
+      "path": "src/toy_attention/__init__.py",
+      "purpose": "Core attention implementation",
+      "exports": [
+        {
+          "name": "attend",
+          "kind": "function",
+          "signature": "attend(q, k, v) -> Tensor",
+          "purpose": "Compute linear attention"
+        }
+      ],
+      "importsFromProject": [],
+      "externalDeps": ["numpy"]
+    }
+  ],
+  "algorithms": [
+    {
+      "name": "linear-attention",
+      "file": "src/toy_attention/__init__.py",
+      "pseudocode": "project q,k; accumulate kv outer products; normalise by z"
+    }
+  ],
+  "dependencies": ["numpy>=1.26"],
+  "traceability": {
+    "REQ-1": ["src/toy_attention/cli.py"],
+    "REQ-2": ["src/toy_attention/__init__.py"]
+  }
+}

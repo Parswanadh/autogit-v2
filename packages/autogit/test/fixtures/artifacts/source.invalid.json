@@ -1,0 +1,8 @@
+{
+  "id": "src-linear-attention-survey",
+  "kind": "rss",
+  "ref": "2401.12345",
+  "title": "A Survey of Efficient Transformers",
+  "summary": "Catalogues linear-attention variants with benchmarks on Long Range Arena",
+  "relevance": 0.85
+}

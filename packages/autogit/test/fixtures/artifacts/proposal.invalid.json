@@ -1,0 +1,13 @@
+{
+  "id": "proposal-delta-1",
+  "round": 1,
+  "perspectiveId": "perp-pragmatist",
+  "approachName": "Single-module port",
+  "keyInnovation": "Replace the custom kernel with NumPy broadcasting",
+  "architecture": "One module plus a CLI entry point",
+  "plan": ["scaffold project"],
+  "advantages": [],
+  "risks": [],
+  "novelty": 1.5,
+  "feasibility": 0.8
+}

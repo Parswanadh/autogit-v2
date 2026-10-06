@@ -1,0 +1,6 @@
+{
+  "arxivId": "2401.12345",
+  "version": "v2",
+  "rationale": "The core method is small, has reference code, and fits the toy-scale budget",
+  "feasibility": -0.1
+}

@@ -1,0 +1,9 @@
+{
+  "name": "install",
+  "command": "pip install -e .",
+  "exitCode": 0,
+  "durationMs": 45300,
+  "timedOut": false,
+  "stdoutTail": "Successfully installed toy-attention",
+  "stderrTail": ""
+}

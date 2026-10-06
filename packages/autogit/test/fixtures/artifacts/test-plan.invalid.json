@@ -1,0 +1,7 @@
+{
+  "tests": [
+    { "nodeId": "test-attend-shape", "file": "tests/test_attend.py", "reqIds": ["REQ-2"] }
+  ],
+  "runCommand": "python -m pytest -q",
+  "redCheck": { "collected": 1, "failedOrErrored": "none" }
+}

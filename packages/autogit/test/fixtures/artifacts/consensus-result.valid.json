@@ -1,0 +1,9 @@
+{
+  "round": 2,
+  "score": 0.78,
+  "perProposal": {
+    "proposal-delta-1": { "accept": 2, "revise": 1, "reject": 0, "support": 0.8 },
+    "proposal-gamma-2": { "accept": 0, "revise": 1, "reject": 2, "support": 0.2 }
+  },
+  "decision": "select"
+}

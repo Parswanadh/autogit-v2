@@ -1,0 +1,6 @@
+{
+  "proposalId": "proposal-delta-1",
+  "reasoning": "Highest support with a concrete fix for the drift concern",
+  "confidence": 0.82,
+  "mergedImprovements": ["tolerance check from proposal-gamma-2"]
+}

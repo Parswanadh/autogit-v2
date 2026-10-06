@@ -1,0 +1,9 @@
+{
+  "name": "install",
+  "command": "pip install -e .",
+  "exitCode": "zero",
+  "durationMs": 45300,
+  "timedOut": false,
+  "stdoutTail": "",
+  "stderrTail": ""
+}

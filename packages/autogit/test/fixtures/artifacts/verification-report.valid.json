@@ -1,0 +1,36 @@
+{
+  "envKey": "python-3.12-ubuntu-2404",
+  "install": {
+    "name": "install",
+    "command": "pip install -e .",
+    "exitCode": 0,
+    "durationMs": 45300,
+    "timedOut": false,
+    "stdoutTail": "Successfully installed toy-attention",
+    "stderrTail": ""
+  },
+  "findings": [],
+  "entry": {
+    "name": "entry",
+    "command": "python -m toy_attention --text hello",
+    "exitCode": 0,
+    "durationMs": 1200,
+    "timedOut": false,
+    "stdoutTail": "weights: [0.5, 0.5]",
+    "stderrTail": ""
+  },
+  "tests": {
+    "total": 2,
+    "passed": 2,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "cases": [
+      { "nodeId": "test-attend-shape", "outcome": "passed", "reqIds": ["REQ-2"] },
+      { "nodeId": "test-cli-smoke", "outcome": "passed", "reqIds": ["REQ-1"] }
+    ]
+  },
+  "byRequirement": { "REQ-1": "pass", "REQ-2": "pass", "REQ-3": "untested" },
+  "verdict": "pass",
+  "signature": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+}
