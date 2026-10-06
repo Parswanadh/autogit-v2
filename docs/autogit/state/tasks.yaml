@@ -211,7 +211,9 @@ tasks:
   - id: P1-04
     title: Run store — events.jsonl, fold, atomic snapshot, KV index
     phase: P1
-    status: todo
+    status: in_progress
+    owner: autogit-lead
+    branch: p1-04-run-store
     agent: opencode
     depends_on: [P1-03]
     paths: ["packages/autogit/src/engine/run-store.ts", "packages/autogit/src/engine/events.ts", "packages/autogit/test/engine/run-store*.test.ts"]
@@ -398,7 +400,7 @@ tasks:
   - { id: P3-16, title: "Minimal t0 runner for the P3 exit criterion", phase: P3, status: todo, agent: opencode, depends_on: [P3-14, P3-17], paths: ["packages/autogit-bench/src/minimal/**"], acceptance: ["runs t0 live and grades hidden tests"], tests: ["dry run on reference solutions"] }
 
   - { id: P3-17, title: "t0 dataset: manifest, hidden tests, private reference solutions", phase: P3, status: todo, agent: any, depends_on: [P1-03, P3-17.1, P3-17.2, P3-17.3], paths: ["bench/datasets/t0/**", "bench/hidden/AGB-T0-*/**", "bench/reference/AGB-T0-*/**", "bench/.gitignore"], acceptance: ["BENCHMARK_SPEC §3–§4 t0 rows", "reference solutions pass hidden tests", "hidden tests reviewed by a second model"], tests: ["validate script on t0"] }
-  - { id: P3-17.1, title: "t0 manifest + lock + gitignore + validate scaffold", phase: P3, status: todo, agent: any, depends_on: [P1-03], paths: ["bench/datasets/t0/**", "bench/.gitignore"], acceptance: ["manifest lists AGB-T0-001..006 with contracts", "validate scaffold runs AC1+AC6"], tests: ["T0ManifestHasSixTasks", "T0GitignoreCoversPrivate"] }
+  - { id: P3-17.1, title: "t0 manifest + lock + gitignore + validate scaffold", phase: P3, status: in_progress, owner: autogit-lead, branch: p3-17-1-t0, agent: any, depends_on: [P1-03], paths: ["bench/datasets/t0/**", "bench/.gitignore"], acceptance: ["manifest lists AGB-T0-001..006 with contracts", "validate scaffold runs AC1+AC6"], tests: ["T0ManifestHasSixTasks", "T0GitignoreCoversPrivate"] }
   - { id: P3-17.2, title: "t0 items 001-003 hidden + reference", phase: P3, status: todo, agent: any, depends_on: [P3-17.1], paths: ["bench/hidden/AGB-T0-001/**", "bench/hidden/AGB-T0-002/**", "bench/hidden/AGB-T0-003/**", "bench/reference/AGB-T0-001/**", "bench/reference/AGB-T0-002/**", "bench/reference/AGB-T0-003/**"], acceptance: ["refs 001-003 pass hidden 100%", "hidden rules + kill-check", "REVIEW.md recorded"], tests: ["T0ReferencePassesHidden 001-003", "T0HiddenRejectsBroken 001-003"] }
   - { id: P3-17.3, title: "t0 items 004-006 hidden + reference", phase: P3, status: todo, agent: any, depends_on: [P3-17.1], paths: ["bench/hidden/AGB-T0-004/**", "bench/hidden/AGB-T0-005/**", "bench/hidden/AGB-T0-006/**", "bench/reference/AGB-T0-004/**", "bench/reference/AGB-T0-005/**", "bench/reference/AGB-T0-006/**"], acceptance: ["refs 004-006 pass hidden 100%", "hidden rules + kill-check", "REVIEW.md recorded"], tests: ["T0ReferencePassesHidden 004-006", "T0HiddenRejectsBroken 004-006"] }
 
