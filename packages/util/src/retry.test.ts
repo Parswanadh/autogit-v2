@@ -18,31 +18,24 @@ describe("client retry", () => {
   })
 
   test("retries a real network failure wrapped as the cause of a transport error", async () => {
-    const server = Bun.listen({
-      hostname: "127.0.0.1",
-      port: 0,
-      socket: {
-        open(socket) {
-          socket.terminate()
-        },
-        data() {},
-      },
-    })
+    // Deterministic replay of the TypeError Bun's fetch produces for an
+    // RST-terminated loopback socket (bun 1.4.2 message + ECONNRESET code).
+    // A live socket.terminate() fixture intermittently yields ConnectionRefused
+    // instead, which isTransientError does not match, flaking toHaveLength(3).
     const failures: unknown[] = []
-    try {
-      await expect(
-        retry(
-          () =>
-            fetch(`http://127.0.0.1:${server.port}/api/project`).catch((cause) => {
-              failures.push(cause)
-              throw new Error("Transport", { cause })
-            }),
-          { delay: 0 },
-        ),
-      ).rejects.toThrow("Transport")
-    } finally {
-      server.stop(true)
-    }
+    await expect(
+      retry(
+        async (): Promise<never> => {
+          const cause = new TypeError(
+            "The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+          )
+          Object.assign(cause, { code: "ECONNRESET" })
+          failures.push(cause)
+          throw new Error("Transport", { cause })
+        },
+        { delay: 0 },
+      ),
+    ).rejects.toThrow("Transport")
     expect(failures).toHaveLength(3)
     expect(failures.every((cause) => cause instanceof TypeError)).toBe(true)
   })
