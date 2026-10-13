@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { emptyProfileMessage, resolveProfile } from "../../src/policy/profile.js"
-import type { AvailableModel, PolicyConfig } from "../../src/policy/profile.js"
+import { emptyProfileMessage, filterProfile, resolveProfile } from "../../src/policy/profile.js"
+import type { PolicyConfig } from "../../src/policy/profile.js"
 
-function catalog(rows: ReadonlyArray<{ id: string; providerID?: string; cost?: number }>): AvailableModel[] {
+function catalog(rows: ReadonlyArray<{ id: string; providerID?: string; cost?: number }>) {
   return rows.map((row) => ({
     id: row.id,
     providerID: row.providerID ?? "prov",
@@ -60,9 +60,17 @@ describe("resolveProfile (PRD §12 availability, deny list, freeOnly)", () => {
   test("policy-resolve-empty-fails-fast", () => {
     const available = catalog([{ id: "a", cost: 5 }, { id: "b", cost: 0 }])
     const settings = policy({ denyModels: ["prov/a"], freeOnly: true })
-    expect(resolveProfile(["prov/a", "prov/gone"], available, settings)).toEqual([])
+    const profile = ["prov/a", "prov/gone"]
+    const resolution = filterProfile(profile, available, settings)
+    // One pass decides both answers: the empty chain and the reasons behind it.
+    expect(resolveProfile(profile, available, settings)).toEqual([])
+    expect(resolution.chain).toEqual([])
+    expect(resolution.drops).toEqual([
+      { entry: "prov/a", reason: 'denied by policy.denyModels entry "prov/a"' },
+      { entry: "prov/gone", reason: "not offered by a configured provider (host.availableModels())" },
+    ])
 
-    const message = emptyProfileMessage({ name: "powerful", profile: ["prov/a", "prov/gone"], available, policy: settings })
+    const message = emptyProfileMessage({ name: "powerful", profile, available, policy: settings, resolution })
     expect(message).toContain("No model available for profile powerful")
     // The message names every applied filter and every dropped entry, so the failure is actionable.
     expect(message).toContain("prov/a")

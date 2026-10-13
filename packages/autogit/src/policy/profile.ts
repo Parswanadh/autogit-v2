@@ -16,13 +16,18 @@ export interface AvailableModel {
   readonly cost: ReadonlyArray<{ readonly input: number }>
 }
 
-interface Drop {
+/** A profile entry that cannot run right now, and the filter that dropped it. */
+export interface ProfileDrop {
   readonly entry: string
   readonly reason: string
 }
 
-// A malformed profile entry can never match a catalog model, so it is dropped rather than thrown:
-// resolution reports the whole chain and the caller fails fast with every reason at once.
+/** One filtering pass over a profile: the ordered chain that can run plus what was dropped. */
+export interface ProfileResolution {
+  readonly chain: string[]
+  readonly drops: readonly ProfileDrop[]
+}
+
 function parse(entry: string): Model.Ref | undefined {
   try {
     return Model.Ref.parse(entry)
@@ -53,12 +58,16 @@ function denyEntry(ref: Model.Ref, policy: PolicyConfig): string | undefined {
   })
 }
 
-function filterProfile(
+/**
+ * The single filtering pass over a profile. A malformed entry can never match a catalog model, so
+ * it is dropped rather than thrown: callers report the whole chain and every reason at once.
+ */
+export function filterProfile(
   profile: readonly string[],
   available: readonly AvailableModel[],
   policy: PolicyConfig,
-): { readonly chain: string[]; readonly drops: readonly Drop[] } {
-  const drops: Drop[] = []
+): ProfileResolution {
+  const drops: ProfileDrop[] = []
   const chain = profile.flatMap((entry) => {
     const drop = (reason: string) => {
       drops.push({ entry, reason })
@@ -90,13 +99,15 @@ export function emptyProfileMessage(input: {
   readonly profile: readonly string[]
   readonly available: readonly AvailableModel[]
   readonly policy: PolicyConfig
+  /** The one pass the caller already made, so the message never filters the profile again. */
+  readonly resolution: ProfileResolution
 }): string {
-  const drops = filterProfile(input.profile, input.available, input.policy).drops
   const filters = [
     `availability: ${input.available.length} model(s) in host.availableModels()`,
     `denyModels: [${input.policy.denyModels.join(", ")}]`,
     `freeOnly: ${input.policy.freeOnly}`,
   ]
+  const { drops } = input.resolution
   const dropped = drops.length === 0 ? "  (nothing left to drop)" : drops.map((drop) => `  - "${drop.entry}": ${drop.reason}`).join("\n")
   return [
     `No model available for profile ${input.name} (${input.profile.length} configured, 0 usable).`,

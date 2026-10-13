@@ -3,7 +3,7 @@ import { Model } from "@opencode/schema/model"
 import { Session } from "@opencode/schema/session"
 import { SessionMessage } from "@opencode/schema/session-message"
 import type { AutogitHost, ModelRef, PermissionRule, SessionID } from "../host/interface.js"
-import { emptyProfileMessage, resolveProfile } from "../policy/profile.js"
+import { emptyProfileMessage, filterProfile } from "../policy/profile.js"
 import type { PolicyConfig } from "../policy/profile.js"
 import { appendEvent, readEvents } from "./run-store.js"
 
@@ -336,13 +336,14 @@ export function runAttempt(input: NodeAttemptInput, deps: AttemptDeps): Effect.E
       })
       yield* deps.host.prompt({ sessionID, id: SessionMessage.ID.make(nudgeID), text: nudgeText(deps.artifactTool) })
     }
-    // The loop above returns on its last iteration; this is the file's honest loop-exit answer.
-    return {
-      outcome: "no_submission" as const,
-      sessionID: input.sessionID,
-      nudgesUsed: deps.maxSubmitNudges,
-      error: `${input.node} attempt ${input.attempt}: no submission after ${deps.maxSubmitNudges} nudge(s)`,
-    }
+    // Unreachable: the loop's last iteration always answers (submission, timeout, provider error,
+    // interruption, cancellation or the no-submission cap). Reaching here means the step-5 order
+    // and the loop bound disagree, which is a defect rather than an attempt outcome.
+    return yield* Effect.die(
+      new Error(
+        `${input.node} attempt ${input.attempt}: executor loop exited without an outcome (maxSubmitNudges=${deps.maxSubmitNudges})`,
+      ),
+    )
   })
 }
 
@@ -350,13 +351,21 @@ function resolveChain(profile: string, context: NodeExecutionContext) {
   return Effect.gen(function* () {
     const available = yield* context.host.availableModels()
     const configured = context.models[profile] ?? []
-    const chain = resolveProfile(configured, available, context.policy)
-    if (chain.length === 0)
+    // One filtering pass per node: an empty chain fails fast explaining the entries this same
+    // pass dropped, instead of filtering the profile a second time.
+    const resolution = filterProfile(configured, available, context.policy)
+    if (resolution.chain.length === 0)
       return yield* new NoModelAvailable({
         profile,
-        message: emptyProfileMessage({ name: profile, profile: configured, available, policy: context.policy }),
+        message: emptyProfileMessage({
+          name: profile,
+          profile: configured,
+          available,
+          policy: context.policy,
+          resolution,
+        }),
       })
-    return chain
+    return resolution.chain
   })
 }
 
