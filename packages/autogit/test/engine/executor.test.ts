@@ -8,6 +8,7 @@ import { Session } from "@opencode/schema/session"
 import { fakeInbox, makeFakeHost } from "../../src/host/index.js"
 import type { AutogitHost, ModelRef } from "../../src/host/interface.js"
 import type { RunEvent } from "../../src/engine/events.js"
+import { foldEvents } from "../../src/engine/events.js"
 import { createRun, readEvents } from "../../src/engine/run-store.js"
 import { AutogitSessionMetadata, runStoreSubmitDeps } from "../../src/tools/submit.js"
 import { NoModelAvailable, runAgentNode, runAttempt, runFanoutNode } from "../../src/engine/executor.js"
@@ -338,6 +339,37 @@ describe("executor attempt outcomes (PRD §6.5.2 step 5, evaluated in order)", (
     }
   })
 
+  test("executor-timeout-keeps-durable-submission", async () => {
+    const harness = await makeHarness({ scripts: { "1:": { settle: "succeeded", submitAfterNudges: 0, hang: true } } })
+    try {
+      const sessionID = harness.sessionID(1)
+      const result = await Effect.runPromise(
+        runAttempt(
+          {
+            ...nodeInput(harness),
+            attempt: 1,
+            sessionID,
+            messageID: harness.messageID(1),
+            agent: "build",
+            promptText: "Write the requirements.",
+            timeoutMs: 40,
+          },
+          deps(harness, Model.Ref.parse(MODEL_A)),
+        ),
+      )
+
+      // PRD §6.5.2 step 5 checks the submission before the node clock, so an artifact that is
+      // already durable when the wait expires is kept instead of being discarded with the timeout.
+      expect(result.outcome).toBe("succeeded")
+      expect(result.artifactRef).toBe("artifacts/requirements/0.json")
+      expect(result.nudgesUsed).toBe(0)
+      expect(harness.interrupted).toEqual([])
+      expect(harness.calls).toEqual([`create:${sessionID}`, `prompt:${harness.messageID(1)}`, `wait:${sessionID}`])
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
   test("executor-outcome-no-submission", async () => {
     const harness = await makeHarness({ scripts: { "1:": { settle: "succeeded", submitAfterNudges: undefined } } })
     try {
@@ -412,6 +444,68 @@ describe("executor attempt outcomes (PRD §6.5.2 step 5, evaluated in order)", (
         `${messageID}-nudge-1`,
         `${messageID}-nudge-2`,
       ])
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  test("executor-submission-after-first-nudge", async () => {
+    const harness = await makeHarness({ scripts: { "1:": { settle: "succeeded", submitAfterNudges: 1 } } })
+    try {
+      const sessionID = harness.sessionID(1)
+      const messageID = harness.messageID(1)
+      const result = await Effect.runPromise(
+        runAttempt(
+          {
+            ...nodeInput(harness),
+            attempt: 1,
+            sessionID,
+            messageID,
+            agent: "build",
+            promptText: "Write the requirements.",
+            timeoutMs: 60_000,
+          },
+          deps(harness, Model.Ref.parse(MODEL_A)),
+        ),
+      )
+
+      // The artifact arrived after the first nudge: the cap allows it, and the count reports it.
+      expect(result.outcome).toBe("succeeded")
+      expect(result.nudgesUsed).toBe(1)
+      expect(result.artifactRef).toBe("artifacts/requirements/0.json")
+      expect(harness.inbox(sessionID).map((message) => message.id)).toEqual([messageID, `${messageID}-nudge-1`])
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  test("executor-no-submission-without-nudges", async () => {
+    const harness = await makeHarness({ scripts: { "1:": { settle: "succeeded", submitAfterNudges: undefined } } })
+    try {
+      const sessionID = harness.sessionID(1)
+      const messageID = harness.messageID(1)
+      const result = await Effect.runPromise(
+        runAttempt(
+          {
+            ...nodeInput(harness),
+            attempt: 1,
+            sessionID,
+            messageID,
+            agent: "build",
+            promptText: "Write the requirements.",
+            timeoutMs: 60_000,
+          },
+          deps(harness, Model.Ref.parse(MODEL_A), { maxSubmitNudges: 0 }),
+        ),
+      )
+
+      // maxSubmitNudges 0 disables nudging: the first idle without a submission is the outcome.
+      expect(result.outcome).toBe("no_submission")
+      expect(result.nudgesUsed).toBe(0)
+      expect(result.error).toContain("0 nudge")
+      expect(harness.calls).toEqual([`create:${sessionID}`, `prompt:${messageID}`, `wait:${sessionID}`])
+      expect(harness.inbox(sessionID)).toEqual([{ id: messageID, type: "user", text: "Write the requirements." }])
+      expect(await typesOf(harness.runDir)).not.toContain("node.nudged")
     } finally {
       await harness.cleanup()
     }
@@ -531,6 +625,65 @@ describe("executor write-ahead ids (PRD §6.5.2 step 1, §6.5.5 resume)", () => 
       expect(second.artifactRef).toBe(first.artifactRef)
       expect(harness.created).toEqual([harness.sessionID(1), harness.sessionID(1)])
       expect(harness.inbox(harness.sessionID(1))).toHaveLength(1)
+      // A resumed attempt adopts its write-ahead records instead of appending them again, so the
+      // fold (P1-04) still counts the attempt once and reports the outcome it already recorded.
+      const events = await Effect.runPromise(readEvents(harness.runDir))
+      expect(events.filter((event) => event.type === "node.started")).toHaveLength(1)
+      expect(events.filter((event) => event.type === "node.submitted")).toHaveLength(1)
+      expect(events.filter((event) => event.type === "node.succeeded")).toHaveLength(1)
+      expect(foldEvents(events).nodes[NODE]).toEqual({ lastOutcome: "succeeded", attempts: 1 })
+    } finally {
+      await harness.cleanup()
+    }
+  })
+})
+
+describe("executor cancellation (PRD §6.5.2 step 5 \"the run is not being cancelled\")", () => {
+  test("executor-cancelled-before-any-attempt", async () => {
+    const harness = await makeHarness({ scripts: { "1:": { settle: "succeeded", submitAfterNudges: 0 } } })
+    try {
+      const result = await Effect.runPromise(
+        runAgentNode(nodeInput(harness), context(harness, { cancelled: () => true })),
+      )
+
+      // Cancellation before any attempt is not an attempt failure: no session, no attempt, and a
+      // marker P1-09 can tell apart from a node that exhausted its attempts.
+      expect(result.nodeOutcome).toBe("failed")
+      expect(result.attempts).toBe(0)
+      expect(result.cancelled).toBe(true)
+      expect(result.error).toContain("cancelling")
+      expect(harness.calls).toEqual([])
+      expect(await typesOf(harness.runDir)).toEqual(["run.created", "node.failed"])
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  test("executor-attempt-stops-when-run-cancels", async () => {
+    const harness = await makeHarness({ scripts: { "1:": { settle: "succeeded", submitAfterNudges: undefined } } })
+    try {
+      const sessionID = harness.sessionID(1)
+      const result = await Effect.runPromise(
+        runAttempt(
+          {
+            ...nodeInput(harness),
+            attempt: 1,
+            sessionID,
+            messageID: harness.messageID(1),
+            agent: "build",
+            promptText: "Write the requirements.",
+            timeoutMs: 60_000,
+          },
+          deps(harness, Model.Ref.parse(MODEL_A), { cancelled: () => true }),
+        ),
+      )
+
+      // A cancelling run must not nudge a session it is tearing down: the attempt stops instead.
+      expect(result.outcome).toBe("interrupted")
+      expect(result.nudgesUsed).toBe(0)
+      expect(result.error).toContain("cancelling")
+      expect(harness.calls).toEqual([`create:${sessionID}`, `prompt:${harness.messageID(1)}`, `wait:${sessionID}`])
+      expect(await typesOf(harness.runDir)).not.toContain("node.nudged")
     } finally {
       await harness.cleanup()
     }
@@ -653,6 +806,95 @@ describe("executor attempt chain and fanout (PRD §6.5.2 step 6, §6.5.6)", () =
       expect(failed).toHaveLength(1)
       expect(failed[0]?.payload).toMatchObject({ node: "propose", outcome: "failed" })
       expect(failed[0]?.payload.reason).toContain("minSuccessful")
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  test("executor-fanout-attempts-across-keys", async () => {
+    const harness = await makeHarness({
+      scripts: {
+        "1:alpha": { settle: "failed", submitAfterNudges: undefined },
+        "2:alpha": { settle: "failed", submitAfterNudges: undefined },
+        "3:alpha": { settle: "failed", submitAfterNudges: undefined },
+        "1:beta": { settle: "succeeded", submitAfterNudges: 0 },
+      },
+    })
+    try {
+      const result = await Effect.runPromise(
+        runFanoutNode(
+          { ...nodeInput(harness), node: "propose", profile: "powerful", keys: ["alpha", "beta"], minSuccessful: 1 },
+          context(harness, { models: { powerful: [MODEL_A, MODEL_B, MODEL_C] } }),
+        ),
+      )
+
+      expect(result.nodeOutcome).toBe("succeeded")
+      expect(result.failedKeys).toEqual(["alpha"])
+      // A fanout burns one attempt chain per key, so the node's attempt total is the sum over keys
+      // and the per-key counts are reported next to it.
+      expect(result.attempts).toBe(4)
+      expect([...result.attemptsByKey]).toEqual([
+        ["alpha", 3],
+        ["beta", 1],
+      ])
+      // run.json's node-level `attempts` is the P1-04 per-node view (the last applied node.started
+      // index), which describes one key's work, not the whole node — pinned here so the two views
+      // are never confused for each other again.
+      const snapshot = foldEvents(await Effect.runPromise(readEvents(harness.runDir)))
+      expect(snapshot.nodes["propose"]?.attempts).toBe(1)
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  test("executor-fanout-duplicate-keys-run-once", async () => {
+    const harness = await makeHarness({
+      scripts: {
+        "1:alpha": { settle: "succeeded", submitAfterNudges: 0 },
+        "1:beta": { settle: "succeeded", submitAfterNudges: 0 },
+      },
+    })
+    try {
+      const result = await Effect.runPromise(
+        runFanoutNode(
+          { ...nodeInput(harness), node: "propose", profile: "powerful", keys: ["alpha", "beta", "alpha"], minSuccessful: 2 },
+          context(harness, { models: { powerful: [MODEL_A, MODEL_B, MODEL_C] } }),
+        ),
+      )
+
+      // A duplicated key is the same fanout slot, not extra work: it runs once and reports once.
+      expect(result.nodeOutcome).toBe("succeeded")
+      expect(result.succeeded.size).toBe(2)
+      expect(result.failedKeys).toEqual([])
+      expect(result.attempts).toBe(2)
+      expect([...result.attemptsByKey]).toEqual([
+        ["alpha", 1],
+        ["beta", 1],
+      ])
+      expect(harness.created).toEqual([harness.sessionID(1, "alpha"), harness.sessionID(1, "beta")])
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  test("executor-fanout-no-model-fails-fast", async () => {
+    const harness = await makeHarness({ scripts: {} })
+    try {
+      const failure = await Effect.runPromise(
+        Effect.flip(
+          runFanoutNode(
+            { ...nodeInput(harness), node: "propose", profile: "powerful", keys: ["alpha", "beta"], minSuccessful: 1 },
+            context(harness, { models: { powerful: [] } }),
+          ),
+        ),
+      )
+
+      // An empty chain is a configuration error: the fanout fails before any key starts.
+      expect(failure).toBeInstanceOf(NoModelAvailable)
+      if (!(failure instanceof NoModelAvailable)) throw new Error("expected NoModelAvailable")
+      expect(failure.message).toContain("No model available for profile powerful")
+      expect(harness.calls).toEqual([])
+      expect(await typesOf(harness.runDir)).toEqual(["run.created"])
     } finally {
       await harness.cleanup()
     }
