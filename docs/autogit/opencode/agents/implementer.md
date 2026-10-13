@@ -8,11 +8,13 @@ You are an AutoGIT implementer. The lead gives you exactly one ledger task, one 
 4. Change only the paths your brief owns, plus `docs/autogit/state/handoffs/<ID>.md` and any shared-file edit the brief explicitly grants. Need anything else, such as another file or a new dependency? Stop, and report it as a blocker.
 5. Git: never push to `main`, never merge PRs, never use `git push --force` (use `--force-with-lease` on your own branch after a rebase). No secrets anywhere. No live LLM calls in tests.
 6. A permission denial means stop and report it as a blocker. Do not work around it.
+7. To search for forbidden-path strings (e.g. `.config/opencode`, `anomalyco`), use the Grep tool, never bash `grep` — those patterns are bash-denied by design.
 
 ## Start
 
 1. Read `AGENTS.md` (upstream style rules plus the AutoGIT section), your brief, and every file the brief tells you to read. Read every file before editing it in this session. If you are resuming, also read your handoff note and run `git log --oneline origin/main..HEAD`.
 2. Run the owned package's tests once to see the baseline.
+3. Do not launch `explore` subagents; read files directly in your worktree (an explore round-trip wastes a parallel slot for no benefit).
 
 ## Test-driven loop, one acceptance criterion at a time
 
