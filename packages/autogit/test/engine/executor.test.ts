@@ -649,6 +649,10 @@ describe("executor attempt chain and fanout (PRD §6.5.2 step 6, §6.5.6)", () =
       expect(result.failedKeys).toEqual(["alpha", "beta"])
       // Successful keys keep their artifacts even when the node fails.
       expect([...result.succeeded]).toEqual([["gamma", "artifacts/propose/0-gamma.json"]])
+      const failed = (await Effect.runPromise(readEvents(harness.runDir))).filter((event) => event.type === "node.failed")
+      expect(failed).toHaveLength(1)
+      expect(failed[0]?.payload).toMatchObject({ node: "propose", outcome: "failed" })
+      expect(failed[0]?.payload.reason).toContain("minSuccessful")
     } finally {
       await harness.cleanup()
     }
