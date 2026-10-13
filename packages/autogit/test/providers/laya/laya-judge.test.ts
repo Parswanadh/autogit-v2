@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test"
 import { familiesDiffer, publishAllowedByJudgeFallback, resolveJudgeModel } from "../../../src/providers/laya/judge"
 
-const candidates = ["laya/qwen3-8b", "opencode-go/glm-5.3"]
+const candidates = ["laya/musespark-1.3-contributor", "opencode-go/glm-5.3"]
 
 describe("judge resolution", () => {
   test("JudgeResolvesLayaFirstAvailable", () => {
     expect(resolveJudgeModel(candidates, new Set(candidates), new Set())).toEqual({
-      ref: "laya/qwen3-8b",
+      ref: "laya/musespark-1.3-contributor",
       fallbackUsed: false,
     })
   })
 
   test("JudgeFallbackPicksNext", () => {
-    expect(resolveJudgeModel(candidates, new Set(candidates), new Set(["laya/qwen3-8b"]))).toEqual({
+    expect(resolveJudgeModel(candidates, new Set(candidates), new Set(["laya/musespark-1.3-contributor"]))).toEqual({
       ref: "opencode-go/glm-5.3",
       fallbackUsed: true,
     })
@@ -27,15 +27,15 @@ describe("judge resolution", () => {
     },
     {
       title: "a failed first candidate marks fallback",
-      available: ["laya/qwen3-8b", "opencode-go/glm-5.3"],
-      failed: ["laya/qwen3-8b"],
+      available: ["laya/musespark-1.3-contributor", "opencode-go/glm-5.3"],
+      failed: ["laya/musespark-1.3-contributor"],
       expected: { ref: "opencode-go/glm-5.3", fallbackUsed: true },
     },
     {
       title: "a failed candidate later in the list does not mark fallback",
-      available: ["laya/qwen3-8b", "opencode-go/glm-5.3"],
+      available: ["laya/musespark-1.3-contributor", "opencode-go/glm-5.3"],
       failed: ["opencode-go/glm-5.3"],
-      expected: { ref: "laya/qwen3-8b", fallbackUsed: false },
+      expected: { ref: "laya/musespark-1.3-contributor", fallbackUsed: false },
     },
   ])("resolveJudgeModel: $title", ({ available, failed, expected }) => {
     expect(resolveJudgeModel(candidates, new Set(available), new Set(failed))).toEqual(expected)
@@ -49,11 +49,11 @@ describe("judge resolution", () => {
 
 describe("family separation", () => {
   test("FamilySeparationRefusesSameFamily", () => {
-    expect(familiesDiffer("kimi", "kimi")).toBe(false)
+    expect(familiesDiffer("musespark", "musespark")).toBe(false)
   })
 
   test("FamilySeparationAllowsDifferentFamily", () => {
-    expect(familiesDiffer("qwen", "kimi")).toBe(true)
+    expect(familiesDiffer("musespark", "kimi")).toBe(true)
   })
 
   test.each([
