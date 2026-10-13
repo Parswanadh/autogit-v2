@@ -1,0 +1,151 @@
+# AutoGIT-Bench t0 dataset — idea-mode tasks (BENCHMARK_SPEC §4).
+# Scaffold (P3-17.1): manifest + lock only; hidden tests and reference
+# solutions land in P3-17.2 / P3-17.3. Stdlib-only: allowedDeps == [].
+# The prompt of each entry is normative: P3-17.2/.3 hidden tests test
+# exactly the semantics pinned there.
+- id: AGB-T0-001
+  suite: t0
+  mode: idea
+  prompt: >-
+    Implement `ttl_cache.py` with `class TTLCache(capacity, ttl_seconds, clock=time.monotonic)`.
+    The cache stores at most `capacity` key/value pairs; when full, inserting a new
+    key evicts the least-recently-used key (both `get` and `put` count as a use).
+    An entry expires once `clock() - created_at >= ttl_seconds`: it is fresh while
+    strictly less than `ttl_seconds` have elapsed, and is expired at exactly
+    `ttl_seconds`. Expired entries are dropped lazily — `get` on an expired or
+    missing key returns `None` and removes the entry; `put` on an existing key
+    overwrites the value, refreshes its recency and creation time, and does not
+    grow the cache; `len(cache)` counts only unexpired entries. `capacity` must
+    be a positive int and `ttl_seconds` a positive number.
+  contract:
+    module: ttl_cache
+    symbols:
+      - "class TTLCache(capacity, ttl_seconds, clock=time.monotonic)"
+      - "get(key)"
+      - "put(key, value)"
+      - "__len__()"
+    allowedDeps: []
+  hidden: { tests: bench/hidden/AGB-T0-001/test_hidden.py, timeoutSec: 60, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/goal-coverage.md }
+  budget: { maxWallClockMin: 30, maxCostUSD: 1.0 }
+  tags: [caching, ttl, lru]
+- id: AGB-T0-002
+  suite: t0
+  mode: idea
+  prompt: >-
+    Implement `rate_limiter.py` with `class TokenBucket(rate, capacity, clock=time.monotonic)`.
+    The bucket holds at most `capacity` tokens and refills continuously at `rate`
+    tokens per second based on elapsed `clock()` time, so fractional tokens
+    accumulate. `allow(n=1)` returns `True` and consumes `n` tokens when at least
+    `n` are available, otherwise returns `False` and consumes nothing; `allow(0)`
+    always returns `True`; `n` greater than `capacity` always returns `False`.
+    `rate` and `capacity` must be positive numbers.
+  contract:
+    module: rate_limiter
+    symbols:
+      - "class TokenBucket(rate, capacity, clock=time.monotonic)"
+      - "allow(n=1) -> bool"
+    allowedDeps: []
+  hidden: { tests: bench/hidden/AGB-T0-002/test_hidden.py, timeoutSec: 60, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/goal-coverage.md }
+  budget: { maxWallClockMin: 30, maxCostUSD: 1.0 }
+  tags: [rate-limiting, token-bucket]
+- id: AGB-T0-003
+  suite: t0
+  mode: idea
+  prompt: >-
+    Implement `graph_paths.py` with `def shortest_path(edges_csv: str, src: str,
+    dst: str) -> tuple[float, list[str]]`. `edges_csv` is CSV text with a header
+    row `src,dst,weight`; each following row is one directed edge with a float
+    weight (surrounding whitespace is stripped). When the same ordered pair appears
+    more than once, the minimum weight wins. Return the minimum-weight path as
+    `(cost, [node, ...])` from `src` to `dst` inclusive; `src == dst` returns
+    `(0.0, [src])`. Tie-break: among equal-cost paths return the lexicographically
+    smallest node list. Raise `ValueError` for negative weights, malformed rows,
+    or when `dst` is unreachable from `src`.
+  contract:
+    module: graph_paths
+    symbols:
+      - "def shortest_path(edges_csv: str, src: str, dst: str) -> tuple[float, list[str]]"
+    allowedDeps: []
+  hidden: { tests: bench/hidden/AGB-T0-003/test_hidden.py, timeoutSec: 60, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/goal-coverage.md }
+  budget: { maxWallClockMin: 30, maxCostUSD: 1.0 }
+  tags: [graphs, dijkstra, csv]
+- id: AGB-T0-004
+  suite: t0
+  mode: idea
+  prompt: >-
+    Implement `md_table.py` with `def format_table(rows: list[dict], columns=None,
+    align=None) -> str`. Render a GitHub-flavored Markdown table: header row,
+    separator row of dashes, then one row per dict. `columns=None` uses the keys
+    of the first row in first-seen order; a row missing a key renders an empty
+    cell. Every cell is padded to the widest cell in its column (header included)
+    and cells are joined with single spaces around pipes, e.g. `| a | bb |`.
+    `align` may be `None` (all columns left-aligned), a single string applied to
+    every column, or a dict mapping a column name to `left`, `right`, or
+    `center`; alignment changes only the content padding — the separator stays
+    dashes of the column width. A `|` inside a cell value is escaped as `\|`.
+    The output ends with a trailing newline; `rows == []` returns the empty string.
+  contract:
+    module: md_table
+    symbols:
+      - "def format_table(rows: list[dict], columns=None, align=None) -> str"
+    allowedDeps: []
+  hidden: { tests: bench/hidden/AGB-T0-004/test_hidden.py, timeoutSec: 60, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/goal-coverage.md }
+  budget: { maxWallClockMin: 30, maxCostUSD: 1.0 }
+  tags: [markdown, tables, formatting]
+- id: AGB-T0-005
+  suite: t0
+  mode: idea
+  prompt: >-
+    Implement `todo_store.py` with `class TodoStore(path)` plus a CLI in `main.py`.
+    `TodoStore(path)` persists todos as a JSON list at `path` (created on first
+    write; a new `TodoStore` on the same path reloads it). Each todo is
+    `{"id": int, "text": str, "done": bool}` with 1-based ids assigned in
+    insertion order. `add(text)` appends a todo with `done` false and returns its
+    id; `complete(id)` marks that todo done and returns `True`, or returns `False`
+    for an unknown id; `list()` returns the todo dicts in insertion order. The
+    CLI supports `python main.py add "x"` (prints the new id), `python main.py
+    list` (prints one line per todo in insertion order as `id. [ ] text` or
+    `id. [x] text`), and `python main.py complete <id>` (prints nothing). Unknown
+    commands or missing arguments print usage to stderr and exit 2; `complete` on
+    an unknown id prints an error to stderr and exits 1.
+  contract:
+    module: todo_store
+    symbols:
+      - "class TodoStore(path)"
+      - "add(text) -> int"
+      - "complete(id) -> bool"
+      - "list() -> list[dict]"
+      - 'CLI: python main.py add "x"'
+    allowedDeps: []
+  hidden: { tests: bench/hidden/AGB-T0-005/test_hidden.py, timeoutSec: 60, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/goal-coverage.md }
+  budget: { maxWallClockMin: 30, maxCostUSD: 1.0 }
+  tags: [cli, json, persistence]
+- id: AGB-T0-006
+  suite: t0
+  mode: idea
+  prompt: >-
+    Implement `expr_eval.py` with `def evaluate(expr: str, variables: dict[str,
+    float] | None = None) -> float`. Support `+ - * /`, parentheses, unary minus,
+    the functions `sin`, `cos`, `min`, `max` (the latter two take exactly two
+    arguments), and exponentiation written as `^` or `**` — both mean power, `^`
+    is not XOR. Precedence: parentheses, then functions, then exponentiation
+    (right-associative), then unary minus, then `*` and `/`, then `+` and `-`.
+    Numbers are integer or decimal literals; names are looked up in `variables`
+    case-sensitively. Whitespace is ignored. Implicit multiplication (e.g.
+    `2(3+4)`) is not supported. Raise `ValueError` on unknown names, malformed
+    expressions, unbalanced parentheses, wrong function arity, and division by
+    zero.
+  contract:
+    module: expr_eval
+    symbols:
+      - "def evaluate(expr: str, variables: dict[str, float] | None = None) -> float"
+    allowedDeps: []
+  hidden: { tests: bench/hidden/AGB-T0-006/test_hidden.py, timeoutSec: 60, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/goal-coverage.md }
+  budget: { maxWallClockMin: 30, maxCostUSD: 1.0 }
+  tags: [parsing, expressions, arithmetic]

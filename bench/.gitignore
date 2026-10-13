@@ -1,0 +1,5 @@
+# AutoGIT-Bench private material (P3-17.1): hidden tests and reference
+# solutions live only in the private repo and must never reach a public
+# mirror. Keep this list minimal.
+hidden/
+reference/
