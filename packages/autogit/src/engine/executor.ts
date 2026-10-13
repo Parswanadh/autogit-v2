@@ -438,8 +438,9 @@ export function runFanoutNode(
 ): Effect.Effect<FanoutResult, unknown> {
   return Effect.gen(function* () {
     const chain = yield* resolveChain(input.profile, context)
+    // A key is a slot, not a repeat instruction: a duplicated key runs once, like a set.
     const keys = yield* Effect.forEach(
-      input.keys,
+      [...new Set(input.keys)],
       (key) => runKeyAttempts(input, key, chain, context).pipe(Effect.map((outcome) => ({ key, outcome }))),
       { concurrency: input.concurrency ?? 1 },
     )
@@ -457,7 +458,7 @@ export function runFanoutNode(
     const reached = succeeded.size >= input.minSuccessful
     const error = reached
       ? undefined
-      : `${input.node}: ${succeeded.size} of ${input.keys.length} key(s) succeeded, fewer than minSuccessful (${input.minSuccessful}); dropped keys: ${failedKeys.join(", ")}`
+      : `${input.node}: ${succeeded.size} of ${keys.length} key(s) succeeded, fewer than minSuccessful (${input.minSuccessful}); dropped keys: ${failedKeys.join(", ")}`
     if (!reached)
       yield* appendEvent({
         runDir: context.runDir,
