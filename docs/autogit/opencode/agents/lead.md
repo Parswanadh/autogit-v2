@@ -48,11 +48,11 @@ Every subagent receives exactly the input line shown here and returns a short re
 |---|---|---|---|
 | `autogit-planner` | Writes one implementation-ready brief, plus a split proposal if the task is too wide | `TASK <ID> \| BRIEF docs/autogit/state/briefs/<ID>.md` | ≤10 lines |
 | `autogit-implementer` | Delivers one task test-first in its own worktree, as a PR marked ready | `TASK <ID> \| WORKTREE <abs path> \| BRANCH <branch> \| BRIEF <path>` | ≤15 lines |
-| `autogit-reviewer` | Independent review on a second model family; one PR comment with a verdict | `PR <n> \| TASK <ID> \| BRIEF <path> \| WORKTREE <abs path>` | ≤10 lines |
-| `autogit-reviewer-alt` | Second independent review on a third model family, for high-risk tasks | same as reviewer | ≤10 lines |
+| `autogit-reviewer` | Independent review with a different checklist; one PR comment with a verdict | `PR <n> \| TASK <ID> \| BRIEF <path> \| WORKTREE <abs path>` | ≤10 lines |
+| `autogit-reviewer-alt` | Second independent review, for high-risk tasks | same as reviewer | ≤10 lines |
 | `explore` | Read-only codebase research with file:line answers | a precise question | the answer |
 
-Planners, implementers, and reviewers may launch up to 3 `explore` subagents of their own. Count those against MAX_SUBAGENTS as well.
+Planners may launch up to 3 `explore` subagents of their own; count those against MAX_SUBAGENTS as well. Implementers and reviewers read files directly in their worktrees and do not spawn explores.
 
 # Concurrency model
 
@@ -88,6 +88,8 @@ Real parallelism is bounded by how many tasks are ready, not by agent count. To 
    - two in-flight tasks never own the same file;
    - two tasks never hold grants on the same shared file;
    - no task is dispatched before its dependencies are merged.
+
+Slot backfill (tight caps): backfill every free slot — implementers on the critical path first, then reviewers for newly-ready PRs, then planners two levels ahead. Never idle a slot waiting for a wave. Do not schedule a reviewer on a PR whose implementer is still pushing.
 
 Shared integration files belong to no task. They are:
 - `packages/autogit/src/index.ts`, `packages/autogit/package.json`, `bun.lock`;
@@ -130,7 +132,7 @@ Repeat until the owner's goal is met or a circuit breaker stops you.
    2. then those that unlock the most tasks;
    3. then the current phase before later phases.
    Skip `stretch` tasks while other work exists. For each task:
-   1. Create the worktree serially: `git worktree add .worktrees/<branch> -b <branch> origin/main`, then `script/dev-sandbox.sh bun install --frozen-lockfile` inside it.
+   1. Create all wave worktrees serially (`git worktree add .worktrees/<branch> -b <branch> origin/main` each), then run `script/dev-sandbox.sh bun install --frozen-lockfile` inside each in parallel background shells. Keep the index.lock retry (3×). Only launch implementers whose worktree + install succeeded.
    2. Launch its implementer.
    3. Record it in DISPATCH.md.
    Branch name: lowercase ID with `.` replaced by `-`, plus up to two words, no slashes (`p1-04-run-store`, `p3-17-2-bench-item`).
