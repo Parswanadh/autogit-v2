@@ -246,15 +246,9 @@ export function runAttempt(input: NodeAttemptInput, deps: AttemptDeps): Effect.E
                 .waitIdle(sessionID)
                 .pipe(Effect.timeoutOption(Duration.millis(remaining))),
             )
-      if (!idle) {
-        yield* deps.host.interrupt(sessionID)
-        return {
-          outcome: "timeout" as const,
-          sessionID: input.sessionID,
-          nudgesUsed: checks,
-          error: `${input.node} attempt ${input.attempt}: no idle within ${input.timeoutMs}ms; the session was interrupted`,
-        }
-      }
+      // Step 4 times the wait out, but step 5 still reads the run store first: an artifact that is
+      // already durable when the node clock expires wins over the timeout, so an accepted
+      // submission is never discarded with the clock (PRD §6.5.2 step 4 allows this).
       const artifactRef = yield* findSubmission(deps.runDir, coords)
       if (artifactRef !== undefined) {
         // A submission wins even when the session later failed (PRD §6.5.2 step 5).
@@ -275,6 +269,15 @@ export function runAttempt(input: NodeAttemptInput, deps: AttemptDeps): Effect.E
           sessionID: input.sessionID,
           artifactRef,
           nudgesUsed: checks,
+        }
+      }
+      if (!idle) {
+        yield* deps.host.interrupt(sessionID)
+        return {
+          outcome: "timeout" as const,
+          sessionID: input.sessionID,
+          nudgesUsed: checks,
+          error: `${input.node} attempt ${input.attempt}: no idle within ${input.timeoutMs}ms; the session was interrupted`,
         }
       }
       const session = yield* deps.host.getSession(sessionID)
