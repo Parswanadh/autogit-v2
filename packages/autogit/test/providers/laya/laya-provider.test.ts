@@ -94,14 +94,14 @@ describe("laya provider", () => {
 
   test("LayaReadsConfiguredBaseURL", async () => {
     process.env[baseURLEnv] = "http://localhost:19022/v1"
-    process.env[modelsEnv] = "qwen3-8b"
+    process.env[modelsEnv] = "musespark-1.3-contributor"
     try {
       const captured = capture()
       await run(make().effect, captured.editor)
       const settings = requireEntry(captured.providers).provider["settings"] as { baseURL?: string }
       expect(settings.baseURL).toBe("http://localhost:19022/v1")
       expect((requireEntry(captured.providers).models as Model.Info[]).map((model) => model.id)).toEqual([
-        Model.ID.make("qwen3-8b"),
+        Model.ID.make("musespark-1.3-contributor"),
       ])
     } finally {
       delete process.env[baseURLEnv]
@@ -111,13 +111,13 @@ describe("laya provider", () => {
 
   test("registers model families from options", async () => {
     const captured = capture()
-    await run(make({ models: ["qwen3-8b"], families: { "qwen3-8b": "qwen" } }).effect, captured.editor)
+    await run(make({ models: ["musespark-1.3-contributor"], families: { "musespark-1.3-contributor": "musespark" } }).effect, captured.editor)
 
     const models = requireEntry(captured.providers).models as Model.Info[]
-    expect(models.map((model) => model.id)).toEqual([Model.ID.make("qwen3-8b")])
+    expect(models.map((model) => model.id)).toEqual([Model.ID.make("musespark-1.3-contributor")])
     for (const model of models) {
       expect(model.providerID).toBe(Provider.ID.make(LAYA_PROVIDER_ID))
-      expect(model.family).toBe(Model.Family.make("qwen"))
+      expect(model.family).toBe(Model.Family.make("musespark"))
     }
   })
 

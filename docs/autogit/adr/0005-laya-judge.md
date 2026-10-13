@@ -90,3 +90,14 @@ the judge-side resolution and gating. The brief fixes exact signatures
 - P4-01 consumes `resolveJudgeModel`/`familiesDiffer`/
   `publishAllowedByJudgeFallback`, aborts evaluate on `undefined` resolution or
   refusal, and wires `LayaPlugin` into host loading.
+
+## P4-10 note: example judge strings renamed to `musespark-1.3-contributor`
+Date: 2026-10-13 · Task: P4-10 · Brief: docs/autogit/state/briefs/P4-10.md
+- Test fixtures in `packages/autogit/test/providers/laya/` stopped using the
+  placeholder qwen-family example strings: judge candidates, `modelsEnv`,
+  and the family map now use `laya/musespark-1.3-contributor` with family
+  `musespark`. The fallback candidate list keeps one contrasting family
+  (`opencode-go/glm-5.3`) so ordered fallback still exercises a family change,
+  and the family-separation allows-case keeps `kimi` as the single contrasting
+  fixture family. The decision, options, and consequences above are unchanged;
+  no production code changed (the judge helpers are model-ID agnostic).
