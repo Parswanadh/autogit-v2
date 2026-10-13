@@ -237,7 +237,10 @@ tasks:
   - id: P1-06
     title: Submit tools generator with semantic checks
     phase: P1
-    status: todo
+    status: review
+    owner: autogit-lead
+    branch: p1-06-submit
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/16"
     agent: opencode
     depends_on: [P1-03, P1-04, P1-05]
     paths: ["packages/autogit/src/tools/submit.ts", "packages/autogit/test/tools/submit*.test.ts"]
