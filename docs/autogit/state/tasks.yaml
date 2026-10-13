@@ -211,9 +211,10 @@ tasks:
   - id: P1-04
     title: Run store — events.jsonl, fold, atomic snapshot, KV index
     phase: P1
-    status: blocked
+    status: review
     owner: autogit-lead
     branch: p1-04-run-store
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/15"
     agent: opencode
     depends_on: [P1-03]
     paths: ["packages/autogit/src/engine/run-store.ts", "packages/autogit/src/engine/events.ts", "packages/autogit/test/engine/run-store*.test.ts"]
