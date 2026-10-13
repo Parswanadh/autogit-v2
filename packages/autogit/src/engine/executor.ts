@@ -93,7 +93,11 @@ export interface NodeExecutionResult {
   readonly nodeOutcome: "succeeded" | "failed"
   readonly succeeded: ReadonlyMap<string, string>
   readonly failedKeys: readonly string[]
+  /** Attempts burned across every key; run.json's node-level view counts one key's attempt index. */
   readonly attempts: number
+  readonly attemptsByKey: ReadonlyMap<string, number>
+  /** Set iff no attempt ran because the run is cancelling (not an exhausted attempt chain). */
+  readonly cancelled?: boolean
   /** Set iff `nodeOutcome === "failed"`; the router decides what a failed node means. */
   readonly error?: string
 }
@@ -102,6 +106,7 @@ export interface AgentNodeResult {
   readonly nodeOutcome: "succeeded" | "failed"
   readonly artifactRef?: string
   readonly attempts: number
+  readonly cancelled?: boolean
   readonly error?: string
 }
 
@@ -117,8 +122,12 @@ interface KeySucceeded {
   readonly attempts: number
 }
 
+// Not an attempt outcome (PRD §6.5.2 step 5 keeps those five closed): cancellation before any
+// attempt ran is the node never having started, which reads differently to the router (P1-09).
+type KeyFailureOutcome = Exclude<AttemptOutcome, "succeeded"> | "cancelled"
+
 interface KeyFailed {
-  readonly outcome: Exclude<AttemptOutcome, "succeeded">
+  readonly outcome: KeyFailureOutcome
   readonly attempts: number
   readonly error: string
 }
@@ -283,6 +292,15 @@ export function runAttempt(input: NodeAttemptInput, deps: AttemptDeps): Effect.E
           nudgesUsed: checks,
           error: `${input.node} attempt ${input.attempt}: session ${input.sessionID} was interrupted while the run continued`,
         }
+      // The run is cancelling: nudging would keep a session alive that the run is tearing down, so
+      // the attempt stops here and the key loop does not start another one.
+      if (deps.cancelled?.() === true)
+        return {
+          outcome: "interrupted" as const,
+          sessionID: input.sessionID,
+          nudgesUsed: checks,
+          error: `${input.node} attempt ${input.attempt}: the run is cancelling, so the attempt stopped`,
+        }
       if (checks === deps.maxSubmitNudges)
         return {
           outcome: "no_submission" as const,
@@ -379,7 +397,7 @@ function runKeyAttempts(
     const last = outcomes.filter(isFailure).at(-1)
     if (last === undefined)
       return {
-        outcome: "interrupted" as const,
+        outcome: "cancelled" as const,
         attempts: outcomes.length,
         error: `${label}: the run is cancelling, so no attempt ran`,
       }
@@ -405,7 +423,12 @@ export function runAgentNode(
       type: "node.failed",
       payload: { runId: input.runId, node: input.node, attempts: key.attempts, outcome: "failed", reason: key.error },
     })
-    return { nodeOutcome: "failed" as const, attempts: key.attempts, error: key.error }
+    return {
+      nodeOutcome: "failed" as const,
+      attempts: key.attempts,
+      error: key.error,
+      ...(key.outcome === "cancelled" ? { cancelled: true } : {}),
+    }
   })
 }
 
@@ -426,7 +449,11 @@ export function runFanoutNode(
         .map((entry) => [entry.key, entry.outcome.artifactRef] as const),
     )
     const failedKeys = keys.filter((entry) => entry.outcome.outcome !== "succeeded").map((entry) => entry.key)
-    const attempts = keys.reduce((max, entry) => Math.max(max, entry.outcome.attempts), 0)
+    // Steps 1–6 run once per key, so the node's attempt work is the per-key total. run.json's
+    // `nodes[node].attempts` is the P1-04 per-node view (the last applied attempt index) and cannot
+    // express fanout work; reporting both here keeps the two numbers from being read as one.
+    const attemptsByKey = new Map(keys.map((entry) => [entry.key, entry.outcome.attempts] as const))
+    const attempts = [...attemptsByKey.values()].reduce((total, burned) => total + burned, 0)
     const reached = succeeded.size >= input.minSuccessful
     const error = reached
       ? undefined
@@ -442,6 +469,8 @@ export function runFanoutNode(
       succeeded,
       failedKeys,
       attempts,
+      attemptsByKey,
+      ...(keys.some((entry) => entry.outcome.outcome === "cancelled") ? { cancelled: true } : {}),
       ...(error === undefined ? {} : { error }),
     }
   })
