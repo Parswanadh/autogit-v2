@@ -149,10 +149,11 @@ function nudgeText(artifactTool: string): string {
   return `You ended your turn without calling \`${artifactTool}\`. Call it exactly once with the complete artifact payload, then end your turn: nothing you write outside the submit tool is recorded.`
 }
 
-// The `submit_*` tools (P1-06) are the only writers of `node.submitted`, so a submission exists
-// iff the run store says it does. The coordinates match what the engine stamped into the session
-// metadata at `session.create` time (PRD §6.5.2 step 2).
-function isSubmissionOf(payload: Record<string, unknown>, coords: SubmissionCoords): boolean {
+// Every attempt-scoped event (node.started, node.nudged, node.submitted, node.succeeded) carries
+// the same coordinates, which the engine stamped into the session metadata at `session.create` time
+// (PRD §6.5.2 step 2). The `submit_*` tools (P1-06) are the only writers of `node.submitted`, so a
+// submission exists iff the run store says it does.
+function isAttemptOf(payload: Record<string, unknown>, coords: SubmissionCoords): boolean {
   return (
     payload.runId === coords.runId &&
     payload.node === coords.node &&
@@ -165,7 +166,7 @@ function findSubmission(runDir: string, coords: SubmissionCoords): Effect.Effect
   return readEvents(runDir).pipe(
     Effect.map((events) => {
       const submitted = events.filter(
-        (event) => event.type === "node.submitted" && isSubmissionOf(event.payload, coords),
+        (event) => event.type === "node.submitted" && isAttemptOf(event.payload, coords),
       )
       const artifactRef = submitted[submitted.length - 1]?.payload.artifactRef
       return typeof artifactRef === "string" ? artifactRef : undefined
@@ -196,22 +197,29 @@ export function runAttempt(input: NodeAttemptInput, deps: AttemptDeps): Effect.E
       attempt: attemptIndex,
       key: input.key,
     }
+    // A resume re-enters with the same coordinates, so the write-ahead records below are adopted
+    // rather than appended a second time: one record per attempt keeps the fold (P1-04) — and
+    // therefore run.json — counting the attempt exactly once (PRD §6.5.5).
+    const existing = yield* readEvents(deps.runDir)
+    const recorded = existing.some((event) => event.type === "node.started" && isAttemptOf(event.payload, coords))
+    const succeeded = existing.some((event) => event.type === "node.succeeded" && isAttemptOf(event.payload, coords))
     // Step 1 — write ahead: the IDs are durable before v2 hears about the attempt, so a resume
     // re-enters with the same coordinates (PRD §6.5.5).
-    yield* appendEvent({
-      runDir: deps.runDir,
-      type: "node.started",
-      payload: {
-        runId: input.runId,
-        node: input.node,
-        attempt: attemptIndex,
-        key: input.key,
-        sessionID: input.sessionID,
-        messageID: input.messageID,
-        agent: input.agent,
-        model: modelString(deps.model),
-      },
-    })
+    if (!recorded)
+      yield* appendEvent({
+        runDir: deps.runDir,
+        type: "node.started",
+        payload: {
+          runId: input.runId,
+          node: input.node,
+          attempt: attemptIndex,
+          key: input.key,
+          sessionID: input.sessionID,
+          messageID: input.messageID,
+          agent: input.agent,
+          model: modelString(deps.model),
+        },
+      })
     // Step 2 — create; an existing ID is adopted by v2 with the first payload.
     yield* deps.host.createSession({
       id: sessionID,
@@ -251,8 +259,10 @@ export function runAttempt(input: NodeAttemptInput, deps: AttemptDeps): Effect.E
       // submission is never discarded with the clock (PRD §6.5.2 step 4 allows this).
       const artifactRef = yield* findSubmission(deps.runDir, coords)
       if (artifactRef !== undefined) {
-        // A submission wins even when the session later failed (PRD §6.5.2 step 5).
-        yield* appendEvent({
+        // A submission wins even when the session later failed (PRD §6.5.2 step 5). A resumed
+        // attempt already recorded its success, so it does not record it twice.
+        if (!succeeded)
+          yield* appendEvent({
           runDir: deps.runDir,
           type: "node.succeeded",
           payload: {
