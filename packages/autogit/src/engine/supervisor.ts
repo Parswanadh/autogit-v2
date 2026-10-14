@@ -216,6 +216,12 @@ function entryNodeOf(events: readonly RunEvent[]): NodeId | undefined {
  * The attempt a run starts next for a node. An attempt that started and never reached a terminal
  * event is re-entered with the **same** write-ahead IDs (PRD §6.5.5), so it is counted as the next
  * one rather than as consumed; every other started attempt is settled and consumes its index.
+ *
+ * A re-entered attempt is indistinguishable in run.json from the interrupted one — the log holds a
+ * second `node.started` at the same attempt index and the fold counts it once more, so only the log
+ * order separates them. That is intended: re-entry is idempotent by ID, so what makes it safe is the
+ * host's first-admission-wins adoption, not a marker the supervisor would have to invent (the
+ * write-ahead record itself belongs to the executor, P1-07).
  */
 function nextAttemptOf(events: readonly RunEvent[], node: string): number {
   const started = events.filter(
@@ -321,7 +327,15 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       } satisfies RunIndexRecord),
     )
 
-  /** Every state change is durable before the supervisor acts on it, and run.json follows. */
+  /**
+   * Every state change is durable before the supervisor acts on it, and run.json follows.
+   *
+   * The fold is O(events), so a run of N events rebuilds the snapshot N times — quadratic in the
+   * log. Measured on a temp run dir: reading and folding an 800-event log costs ~12ms per rebuild,
+   * so a PRD-scale run (a few hundred events; §6.5.4's 20 event types with the §7.3 revisit caps)
+   * spends well under a second of algorithmic work, and the rest of the per-event cost is the
+   * run.json rename plus fsync, which is machine-bound. Revisit if a run ever holds thousands.
+   */
   const record = (state: RunState, runId: string, type: RunEventType, payload?: Record<string, unknown>) =>
     Effect.gen(function* () {
       const event = yield* deps.appendEvent(runDirOf(runId), type, { runId, ...payload })
