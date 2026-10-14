@@ -91,8 +91,6 @@ const isRunFailure = (cause: unknown): cause is RunNotFound | RunNotActive =>
  */
 const runCall = <A>(run: () => Promise<A>): Effect.Effect<A, RunNotFound | RunNotActive> =>
   Effect.tryPromise({ try: run, catch: (cause) => cause }).pipe(
-    // The port declares exactly two failures; any other rejection is a defect in the wiring, so it
-    // dies and the host surfaces it as rpc.internal rather than a typed RPC error.
     Effect.catch((cause): Effect.Effect<never, RunNotFound | RunNotActive> =>
       isRunFailure(cause) ? Effect.fail(cause) : Effect.die(cause),
     ),

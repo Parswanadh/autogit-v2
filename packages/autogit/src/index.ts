@@ -68,16 +68,14 @@ function unwiredRunService(): RunService {
       ),
     )
   return {
-    start: (input) => unwired("autogit"),
+    start: () => unwired("autogit"),
     get: (runId) => unwired(`autogit-status ${runId}`),
     list: () => unwired("autogit-status"),
     resume: (runId) => unwired(`autogit-resume ${runId}`),
     pause: (runId) => unwired(`autogit-pause ${runId}`),
     cancel: (runId) => unwired(`autogit-cancel ${runId}`),
-    subscribeRun: (runId) => {
-      void unwired(`run events of ${runId}`).catch(() => {})
-      return () => {}
-    },
+    // No run can start, so no bridge can ever fire; every other call explains itself.
+    subscribeRun: () => () => {},
   }
 }
 
@@ -95,16 +93,16 @@ export interface BundledAutogitAgent {
  * trimmed body as the system prompt. The block is JSON — a YAML flow mapping the real loader also
  * reads — so the plugin decodes it with `ConfigAgent.Info` and no YAML dependency.
  */
-export function parseBundledAutogitAgent(source: string, id: string): BundledAutogitAgent {
+export function parseBundledAutogitAgent(source: string, agentId: string): BundledAutogitAgent {
   const match = FRONTMATTER.exec(source)
-  if (match === null) throw new Error(`bundled autogit agent "${id}": the file has no frontmatter block`)
+  if (match === null) throw new Error(`bundled autogit agent "${agentId}": the file has no frontmatter block`)
   // The block is authored in this repository, so it is a trusted document rather than user input.
   const frontmatter = JSON.parse(match[1]) as Record<string, unknown>
   const info = Schema.decodeUnknownSync(ConfigAgent.Info)({
     ...frontmatter,
     system: (match[2] ?? "").trim(),
   })
-  return { id, info }
+  return { id: agentId, info }
 }
 
 export function loadBundledAutogitAgent(): Promise<BundledAutogitAgent> {
