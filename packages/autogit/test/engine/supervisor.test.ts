@@ -4,7 +4,9 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { Effect } from "effect"
 import { Model } from "@opencode/schema/model"
-import { makeFakeHost } from "../../src/host/index.js"
+import { Session } from "@opencode/schema/session"
+import { SessionMessage } from "@opencode/schema/session-message"
+import { fakeInbox, makeFakeHost } from "../../src/host/index.js"
 import type { AutogitHost } from "../../src/host/index.js"
 import { foldEvents } from "../../src/engine/events.js"
 import type { RunEventType } from "../../src/engine/events.js"
@@ -19,6 +21,8 @@ const MODEL = Model.Ref.parse("prov/model-a")
 interface Env {
   readonly base: string
   readonly host: AutogitHost
+  /** The unwrapped P1-05 fake host, for the read-only inspection helpers. */
+  readonly inner: AutogitHost
   /** Session IDs handed to `host.createSession`, in call order. */
   readonly created: string[]
   readonly interrupted: string[]
@@ -54,6 +58,7 @@ async function makeEnv(): Promise<Env> {
   return {
     base,
     host,
+    inner,
     created,
     interrupted,
     progress,
@@ -97,8 +102,12 @@ function deps(env: Env, options: StoreOptions): SupervisorDeps {
   }
 }
 
+function nodeId(id: string): NodeId {
+  return id as NodeId
+}
+
 function fn(id: string): NodeDef {
-  return { id: id as NodeId, kind: "fn", timeoutMs: 1_000 }
+  return { id: nodeId(id), kind: "fn", timeoutMs: 1_000 }
 }
 
 function openSupervisor(env: Env, options: StoreOptions): Supervisor {
@@ -150,10 +159,10 @@ function nodeRunner(
     })
 }
 
-function linearRoute(view: RunView, edges: Record<string, RouteDecision["to"]>): RouteDecision {
+function linearRoute(view: RunView, edges: Record<string, string>): RouteDecision {
   const to = edges[view.current]
   if (to === undefined) return { to: "terminal", reason: `${view.current}: no edge in the test graph` }
-  return { to, reason: `${view.current}: test edge -> ${to}` }
+  return { to: nodeId(to), reason: `${view.current}: test edge -> ${to}` }
 }
 
 async function typesOf(env: Env, runId: string): Promise<readonly RunEventType[]> {
@@ -168,7 +177,7 @@ describe("supervisor graph (AC1)", () => {
       const record = { order: [] as string[] }
       const supervisor = openSupervisor(env, {
         nodes: { intake: fn("intake"), package: fn("package") },
-        startNode: () => "intake",
+        startNode: () => nodeId("intake"),
         route: (view) => linearRoute(view, { intake: "package" }),
         runNode: nodeRunner(env, record),
       })
@@ -202,7 +211,7 @@ describe("supervisor graph (AC1)", () => {
       const supervisor = makeSupervisor(
         deps(env, {
           nodes: { intake: fn("intake") },
-          startNode: () => "intake",
+          startNode: () => nodeId("intake"),
           // A route to a node the table does not declare is a defect, not a hang.
           route: () => ({ to: "requirements", reason: "intake: not discovery mode -> requirements" }),
           runNode: nodeRunner(env, record),
@@ -233,7 +242,7 @@ describe("supervisor end to end (AC6)", () => {
       const record = { order: [] as string[] }
       const supervisor = openSupervisor(env, {
         nodes: { intake: fn("intake"), package: fn("package") },
-        startNode: () => "intake",
+        startNode: () => nodeId("intake"),
         route: (view) => linearRoute(view, { intake: "package" }),
         runNode: nodeRunner(env, record),
       })
@@ -258,6 +267,231 @@ describe("supervisor end to end (AC6)", () => {
       expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "succeeded", runDir })
       // The run session was created once, with the derived ID.
       expect(env.created).toEqual([runSessionIDOf(runId)])
+    } finally {
+      await env.cleanup()
+    }
+  })
+})
+
+/** Writes a run whose `events.jsonl` already holds a prefix, like a crashed run would leave it. */
+async function seedRun(
+  env: Env,
+  input: {
+    readonly title: string
+    readonly events?: ReadonlyArray<{ readonly type: RunEventType; readonly payload?: Record<string, unknown> }>
+  },
+): Promise<{ runId: string; runDir: string }> {
+  const created = await Effect.runPromise(createRun({ baseDir: env.base, title: input.title }))
+  for (const event of input.events ?? [])
+    await Effect.runPromise(
+      appendEvent({
+        runDir: created.runDir,
+        type: event.type,
+        payload: { runId: created.runId, ...event.payload },
+      }),
+    )
+  await Effect.runPromise(rebuildSnapshot(created.runDir))
+  return { runId: created.runId, runDir: created.runDir }
+}
+
+async function indexRun(env: Env, runId: string, status: string): Promise<void> {
+  await Effect.runPromise(
+    env.host.kv.set(`run/${runId}`, {
+      runDir: path.join(env.base, "runs", runId),
+      status,
+      title: "seeded",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    }),
+  )
+}
+
+const TWO_NODES = { a: fn("a"), b: fn("b") }
+
+describe("supervisor resume on start (AC2)", () => {
+  test("supervisor-resume-on-start-resumes-running", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record),
+      })
+      const running = await seedRun(env, { title: "running" })
+      const paused = await seedRun(env, { title: "paused", events: [{ type: "run.paused" }] })
+      const succeeded = await seedRun(env, { title: "succeeded", events: [{ type: "run.succeeded" }] })
+      await indexRun(env, running.runId, "running")
+      await indexRun(env, paused.runId, "paused")
+      await indexRun(env, succeeded.runId, "succeeded")
+
+      const resumed = await Effect.runPromise(supervisor.resumeAll())
+
+      // Only the record the KV index still reports as running is resumed, and it runs from the
+      // start node because no node had started yet.
+      expect(resumed).toEqual([running.runId])
+      await Effect.runPromise(supervisor.settled(running.runId))
+      expect(record.order).toEqual(["a", "b"])
+      // A paused run keeps its slot and a finished run is never re-prompted.
+      expect(await typesOf(env, paused.runId)).toEqual(["run.created", "run.paused"])
+      expect(await typesOf(env, succeeded.runId)).toEqual(["run.created", "run.succeeded"])
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-resume-skips-terminal-nodes", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record),
+      })
+      const { runId } = await seedRun(env, {
+        title: "half done",
+        events: [
+          {
+            type: "node.started",
+            payload: { node: "a", attempt: 0, sessionID: "ses_a_1", messageID: "msg_a_1" },
+          },
+          {
+            type: "node.succeeded",
+            payload: { node: "a", attempt: 0, outcome: "succeeded", artifactRef: "artifacts/a/0.json" },
+          },
+          { type: "route.decided", payload: { from: "a", to: "b", reason: "a: test edge -> b" } },
+        ],
+      })
+      await indexRun(env, runId, "running")
+
+      const resumed = await Effect.runPromise(supervisor.resumeAll())
+      await Effect.runPromise(supervisor.settled(runId))
+
+      expect(resumed).toEqual([runId])
+      // `a` has its terminal event, so the resumed run enters at `b` and never re-prompts `a`.
+      expect(record.order).toEqual(["b"])
+      const started = (await Effect.runPromise(readEvents(path.join(env.base, "runs", runId)))).filter(
+        (event) => event.type === "node.started",
+      )
+      expect(started.map((event) => event.payload.node)).toEqual(["a", "b"])
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-resume-adopts-same-ids", async () => {
+    const env = await makeEnv()
+    try {
+      // Deterministic write-ahead IDs, exactly like the executor's `context.ids(attempt, key)`: the
+      // attempt number the supervisor passes decides them.
+      const idsOf = (node: string, attempt: number) => ({
+        sessionID: Session.ID.make(`ses_${node}_${attempt}`),
+        messageID: SessionMessage.ID.make(`msg_${node}_${attempt}`),
+      })
+      const entered: string[] = []
+      const runNode = (input: { runId: string; node: NodeId; attempt: number }) =>
+        Effect.gen(function* () {
+          entered.push(`${input.node}:${input.attempt}`)
+          const ids = idsOf(input.node, input.attempt)
+          yield* env.host.createSession({
+            id: ids.sessionID,
+            agent: "build",
+            model: MODEL,
+            title: `autogit ${input.node} attempt ${input.attempt}`,
+            metadata: { autogit: { runId: input.runId, node: input.node, attempt: input.attempt - 1 } },
+          })
+          yield* env.host.prompt({
+            sessionID: ids.sessionID,
+            id: ids.messageID,
+            text: "re-enter the unfinished attempt",
+          })
+          // The retried prompt is idempotent: v2 keeps the first admission and ignores the payload.
+          yield* env.host.prompt({
+            sessionID: ids.sessionID,
+            id: ids.messageID,
+            text: "retried payload",
+          })
+          yield* appendEvent({
+            runDir: path.join(env.base, "runs", input.runId),
+            type: "node.succeeded",
+            payload: { runId: input.runId, node: input.node, attempt: input.attempt - 1, outcome: "succeeded" },
+          })
+          return { terminal: false }
+        }).pipe(Effect.mapError((cause) => new Error(String(cause))))
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode,
+      })
+      const { runId } = await seedRun(env, {
+        title: "mid attempt",
+        events: [
+          {
+            type: "node.started",
+            payload: { node: "a", attempt: 0, sessionID: "ses_a_1", messageID: "msg_a_1" },
+          },
+        ],
+      })
+      await indexRun(env, runId, "running")
+
+      await Effect.runPromise(supervisor.resumeAll())
+      await Effect.runPromise(supervisor.settled(runId))
+
+      // The unfinished attempt is re-entered with the same attempt index — and therefore the same
+      // write-ahead IDs — instead of being counted as consumed.
+      expect(entered).toEqual(["a:1", "b:1"])
+      // The adopted session exists once, and the retried prompt left one admitted message.
+      const adopted = idsOf("a", 1)
+      expect(env.created).toEqual([`ses_autogit_${runId}`, "ses_a_1", "ses_b_1"])
+      expect(fakeInbox(env.inner, adopted.sessionID)).toEqual([
+        { id: adopted.messageID, type: "user", text: "re-enter the unfinished attempt" },
+      ])
+      // The resumed attempt recorded its own success against the same coordinates.
+      const succeeded = (await Effect.runPromise(readEvents(path.join(env.base, "runs", runId)))).filter(
+        (event) => event.type === "node.succeeded",
+      )
+      expect(succeeded.map((event) => event.payload)).toEqual([
+        { runId, node: "a", attempt: 0, outcome: "succeeded" },
+        { runId, node: "b", attempt: 0, outcome: "succeeded" },
+      ])
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-resume-bounded-by-concurrency-runs", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record),
+        maxConcurrentRuns: 1,
+      })
+      const runs = []
+      for (const title of ["first", "second", "third"]) runs.push(await seedRun(env, { title }))
+      for (const run of runs) await indexRun(env, run.runId, "running")
+
+      const resumed = await Effect.runPromise(supervisor.resumeAll())
+
+      // The bound is a count, never a timing guess: exactly one of the three resumes, and the other
+      // two stay untouched for the next start.
+      expect(resumed).toHaveLength(1)
+      const [resumedRun] = resumed
+      if (resumedRun === undefined) throw new Error("expected one resumed run")
+      await Effect.runPromise(supervisor.settled(resumedRun))
+      for (const run of runs) {
+        if (run.runId === resumedRun) continue
+        expect(await typesOf(env, run.runId)).toEqual(["run.created"])
+      }
+      // The KV order is the resume order, so the same run is always the one kept.
+      expect(resumedRun).toBe([...runs].sort((left, right) => left.runId.localeCompare(right.runId))[0]?.runId)
     } finally {
       await env.cleanup()
     }

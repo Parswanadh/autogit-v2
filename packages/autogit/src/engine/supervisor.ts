@@ -204,6 +204,21 @@ function entryNodeOf(
   return first({ discoveryMode: discoveryModeOf(events) })
 }
 
+/**
+ * The attempt a run starts next for a node. An attempt that started and never reached a terminal
+ * event is re-entered with the **same** write-ahead IDs (PRD §6.5.5), so it is counted as the next
+ * one rather than as consumed; every other started attempt is settled and consumes its index.
+ */
+function nextAttemptOf(events: readonly RunEvent[], node: string): number {
+  const started = events.filter(
+    (event) => event.type === "node.started" && stringField(event.payload, "node") === node,
+  )
+  const coords = started.map((event) => coordsOf(event.payload))
+  const unfinished = coords.filter((entry) => entry !== undefined && !isSettled(events, entry)).at(-1)
+  if (unfinished !== undefined) return unfinished.attempt + 1
+  return coords.filter((entry) => entry !== undefined && isSettled(events, entry)).length + 1
+}
+
 /** `package` is the only node that routes to the bare `terminal` marker (PRD §7.3). */
 function terminalFromOutcome(outcome: string): RunEventType {
   return outcome === "succeeded" ? "run.succeeded" : "run.needs_attention"
@@ -302,7 +317,7 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       const before = yield* deps.readEvents(runDirOf(runId))
       // The attempt index comes from the durable log, so a resume re-enters the same write-ahead
       // IDs instead of bumping them (PRD §6.5.5).
-      const attempt = (foldEvents(before).nodes[node]?.attempts ?? 0) + 1
+      const attempt = nextAttemptOf(before, node)
       yield* postProgress(runId, nodeStartedText({ runId, node, attempt, model: modelOf(before, node) }))
       const result = yield* deps.runNode({ runId, node, attempt })
       if (state.control.cancelled) return
@@ -411,6 +426,7 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       const events = yield* deps.readEvents(runDirOf(runId))
       const snapshot = foldEvents(events)
       const state = adopt(runId, events)
+      states.set(runId, state)
       if (TERMINAL.has(snapshot.status)) {
         // Repair the stale record so a later start does not reconsider a finished run.
         yield* publishIndex(state, runId, snapshot.status, snapshot.updatedAt)
