@@ -13,7 +13,7 @@ import type { RunEventType } from "../../src/engine/events.js"
 import { appendEvent, createRun, loadSnapshot, readEvents, rebuildSnapshot } from "../../src/engine/run-store.js"
 import type { NodeDef } from "../../src/engine/graph.js"
 import type { NodeId, RouteDecision, RunView } from "../../src/engine/routers.js"
-import type { Supervisor, SupervisorDeps } from "../../src/engine/supervisor.js"
+import type { RunStatus, Supervisor, SupervisorDeps } from "../../src/engine/supervisor.js"
 import { ConcurrencyReached, makeSupervisor, RunNotActive, UnknownRun, runSessionIDOf } from "../../src/engine/supervisor.js"
 import { nodeEndedText, nodeStartedText, routeDecidedText } from "../../src/surface/progress.js"
 import type { SessionInbox } from "@opencode/schema/session-inbox"
@@ -127,6 +127,60 @@ function controlFailure(error: Error | RunNotActive | UnknownRun): { tag: string
   if (error instanceof RunNotActive) return { tag: error._tag, status: error.status }
   if (error instanceof UnknownRun) return { tag: error._tag }
   throw new Error(`expected a tagged supervisor failure, got ${String(error)}`)
+}
+
+/**
+ * A resume call's outcome without failing the caller: `{ resumed: true }`, or the tagged control
+ * failure it refused with. Concurrent resumes race, so a test asserts on the multiset of outcomes
+ * — exactly one winner — instead of on the order the scheduler happened to pick.
+ */
+function resumeOutcome(
+  supervisor: Supervisor,
+  runId: string,
+): Effect.Effect<{ resumed: true } | { rejected: { tag: string; status?: string } }, never, never> {
+  return supervisor.resume(runId).pipe(
+    Effect.map(() => ({ resumed: true }) as const),
+    Effect.catch((error) => Effect.succeed({ rejected: controlFailure(error) })),
+  )
+}
+
+/** The tags of a set of resume outcomes, in call order, so a test can count the winner. */
+function resumeTags(outcomes: ReadonlyArray<{ resumed: true } | { rejected: { tag: string } }>): string[] {
+  return outcomes.map((outcome) => ("resumed" in outcome ? "resumed" : outcome.rejected.tag))
+}
+
+/**
+ * Exactly one resume of a set of concurrent resumes may win; the rest are refused with
+ * `RunNotActive`. It throws instead of expecting, because the caller opens its park gate only once
+ * this holds: a RED run has to stop with the gate closed, or a second loop a bug forks writes into
+ * the run dir the test is about to remove.
+ */
+function assertOneResumeWon(outcomes: ReadonlyArray<{ resumed: true } | { rejected: { tag: string } }>): void {
+  const tags = resumeTags(outcomes)
+  const winners = tags.filter((tag) => tag === "resumed").length
+  const refused = tags.filter((tag) => tag !== "resumed")
+  if (
+    winners !== 1 ||
+    refused.length !== outcomes.length - 1 ||
+    refused.some((tag) => tag !== "AutogitSupervisor.RunNotActive")
+  )
+    throw new Error(`one resume must win and the rest be refused with RunNotActive, got ${JSON.stringify(outcomes)}`)
+}
+
+/**
+ * Joins a run's park with a bound. A park that is never completed hangs the caller — the defect
+ * this guards — so the wait fails the test instead of stalling it. The run itself is gate-driven;
+ * the bound only turns a hang into an assertion.
+ */
+function settleWithin(supervisor: Supervisor, runId: string): Promise<RunStatus> {
+  return Effect.runPromise(
+    supervisor.settled(runId).pipe(
+      Effect.timeout("2 seconds"),
+      Effect.catchTag("TimeoutError", () =>
+        Effect.die(new Error(`settled(${runId}) never fired: the run's park was never completed`)),
+      ),
+    ),
+  )
 }
 
 function fn(id: string): NodeDef {
@@ -555,6 +609,37 @@ describe("supervisor resume on start (AC2)", () => {
       await env.cleanup()
     }
   })
+
+  test("supervisor-resume-adopts-a-paused-run-and-settles-it", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record),
+      })
+      // A crash between `run.paused` and the KV repair left the record claiming `running` for a run
+      // whose log folds to `paused`, so resumeAll adopts it as paused instead of starting a loop.
+      const paused = await seedRun(env, { title: "adopted paused", events: [{ type: "run.paused" }] })
+      await indexRun(env, paused.runId, "running")
+
+      expect(await Effect.runPromise(supervisor.resumeAll())).toEqual([])
+      // The adopted run never started a loop, so its park is completed on adopt: `settled` reports
+      // the durable status instead of waiting for a loop that never existed.
+      expect(await settleWithin(supervisor, paused.runId)).toBe("paused")
+      // Nothing ran, and the adopted run stays adoptable: an explicit resume continues it.
+      expect(record.order).toEqual([])
+      expect(await typesOf(env, paused.runId)).toEqual(["run.created", "run.paused"])
+
+      await Effect.runPromise(supervisor.resume(paused.runId))
+      expect(await Effect.runPromise(supervisor.settled(paused.runId))).toBe("succeeded")
+      expect(record.order).toEqual(["a", "b"])
+    } finally {
+      await env.cleanup()
+    }
+  })
 })
 
 describe("supervisor pause (AC4)", () => {
@@ -896,6 +981,147 @@ describe("supervisor run loop ownership (fix round 1)", () => {
       expect(record.order).toEqual(["a", "b"])
       const events = await Effect.runPromise(readEvents(path.join(env.base, "runs", runId)))
       expect(events.map((event) => event.type)).toEqual([
+        "run.created",
+        "node.started",
+        "run.paused",
+        "node.succeeded",
+        "run.resumed",
+        "route.decided",
+        "node.started",
+        "node.succeeded",
+        "route.decided",
+        "run.succeeded",
+      ])
+    } finally {
+      await env.cleanup()
+    }
+  })
+})
+
+describe("supervisor concurrent resume ownership (fix round 2)", () => {
+  test("supervisor-two-concurrent-resumes-of-a-parked-in-flight-pause-run-one-loop", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const inFlight = gate()
+      const release = gate()
+      const parkedNode = gate()
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record, {
+          onNode: (input) =>
+            input.node === "a"
+              ? Effect.gen(function* () {
+                  inFlight.release()
+                  yield* Effect.promise(() => release.promise)
+                })
+              : Effect.void,
+          // Parks the next node before it writes anything, so a loop a bug forks is frozen
+          // without a clock and cannot write into the run dir this test is about to remove.
+          beforeNode: (input) => (input.node === "b" ? Effect.promise(() => parkedNode.promise) : Effect.void),
+        }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "two resumes of an in-flight pause" }))
+      await inFlight.promise
+      await Effect.runPromise(supervisor.pause(runId))
+      // Both resumes start while the loop is still parking node `a`, so they join the same park and
+      // the park wakes them both. Exactly one of them may own the run afterwards.
+      const pending = Effect.runPromise(
+        Effect.forEach([runId, runId], (id) => resumeOutcome(supervisor, id), { concurrency: "unbounded" }),
+      )
+      // Releasing node `a` lets the loop park, which is what wakes both resumes at once.
+      release.release()
+      const outcomes = await pending
+      assertOneResumeWon(outcomes)
+
+      // The one owning loop is parked at node `b`: it is the only node scheduled after `a`, the
+      // route out of `a` was recorded once, and the run is alive.
+      expect(record.order).toEqual(["a", "b"])
+      expect(await typesOf(env, runId)).toEqual([
+        "run.created",
+        "node.started",
+        "run.paused",
+        "node.succeeded",
+        "run.resumed",
+        "route.decided",
+      ])
+      expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "running" })
+
+      // The gate opens for the owning loop, which finishes the run alone.
+      parkedNode.release()
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("succeeded")
+      expect(record.order).toEqual(["a", "b"])
+      expect(await typesOf(env, runId)).toEqual([
+        "run.created",
+        "node.started",
+        "run.paused",
+        "node.succeeded",
+        "run.resumed",
+        "route.decided",
+        "node.started",
+        "node.succeeded",
+        "route.decided",
+        "run.succeeded",
+      ])
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-two-concurrent-resumes-of-a-parked-run-run-one-loop", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const inFlight = gate()
+      const release = gate()
+      const parkedNode = gate()
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record, {
+          onNode: (input) =>
+            input.node === "a"
+              ? Effect.gen(function* () {
+                  inFlight.release()
+                  yield* Effect.promise(() => release.promise)
+                })
+              : Effect.void,
+          beforeNode: (input) => (input.node === "b" ? Effect.promise(() => parkedNode.promise) : Effect.void),
+        }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "two resumes of a parked run" }))
+      await inFlight.promise
+      await Effect.runPromise(supervisor.pause(runId))
+      release.release()
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("paused")
+
+      // The run is durably parked, so both resumes reach their first durable record at once. The
+      // ownership claim has to happen before that record, or the second resume forks a loop too.
+      const outcomes = await Effect.runPromise(
+        Effect.forEach([runId, runId], (id) => resumeOutcome(supervisor, id), { concurrency: "unbounded" }),
+      )
+      assertOneResumeWon(outcomes)
+
+      expect(record.order).toEqual(["a", "b"])
+      expect(await typesOf(env, runId)).toEqual([
+        "run.created",
+        "node.started",
+        "run.paused",
+        "node.succeeded",
+        "run.resumed",
+        "route.decided",
+      ])
+      expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "running" })
+
+      parkedNode.release()
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("succeeded")
+      expect(record.order).toEqual(["a", "b"])
+      expect(await typesOf(env, runId)).toEqual([
         "run.created",
         "node.started",
         "run.paused",
