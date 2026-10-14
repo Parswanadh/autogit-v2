@@ -106,7 +106,7 @@ interface RunState {
   readonly createdAt: string
   readonly control: RunControl
   /** Replaced whenever a loop starts; completed when that loop stops. */
-  parked: Deferred.Deferred<RunStatus, never>
+  parked: Deferred.Deferred<void, never>
   status: RunStatus
   /**
    * True while a loop owns the run. Two loops on one run would race for the same write-ahead IDs,
@@ -404,11 +404,11 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
     })
 
   /**
-   * Stops the run: the park fires with the status the loop reached, and the run is released only
-   * after that, so a resume joining this park never still sees the loop as live.
+   * Stops the run: the park fires, and the run is released only after that, so a resume joining
+   * this park never still sees the loop as live.
    */
   const park = (state: RunState): Effect.Effect<void> =>
-    Deferred.succeed(state.parked, state.status).pipe(
+    Deferred.succeed(state.parked, undefined).pipe(
       Effect.tap(() =>
         Effect.sync(() => {
           state.live = false
@@ -432,7 +432,7 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
 
   const startLoop = (state: RunState, runId: string, entry: NodeId): Effect.Effect<void, Error> =>
     Effect.gen(function* () {
-      state.parked = Deferred.makeUnsafe<RunStatus>()
+      state.parked = Deferred.makeUnsafe<void>()
       state.live = true
       yield* Effect.forkDetach(supervise(state, runId, entry))
     })
@@ -444,7 +444,7 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       title: created === undefined ? "" : (stringField(created.payload, "title") ?? ""),
       createdAt: created === undefined ? "" : DateTime.formatIso(created.at),
       control: { paused: false, cancelled: false },
-      parked: Deferred.makeUnsafe<RunStatus>(),
+      parked: Deferred.makeUnsafe<void>(),
       status,
       live: false,
     }
@@ -553,7 +553,7 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
           title: input.title,
           createdAt: created.index.createdAt,
           control: { paused: false, cancelled: false },
-          parked: Deferred.makeUnsafe<RunStatus>(),
+          parked: Deferred.makeUnsafe<void>(),
           status: "running",
           live: false,
         }
@@ -627,7 +627,10 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
         const state = states.get(runId)
         if (state === undefined)
           return yield* new UnknownRun({ runId, message: `no supervised run "${runId}" in this process` })
-        return yield* Deferred.await(state.parked)
+        yield* Deferred.await(state.parked)
+        // The status is read once the park has fired, never from it: a control event recorded after
+        // the loop stopped (a cancel of a paused run) must report the durable status it wrote.
+        return state.status
       }),
   }
 }

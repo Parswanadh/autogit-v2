@@ -753,6 +753,55 @@ describe("supervisor cancel (AC3)", () => {
       await env.cleanup()
     }
   })
+
+  test("supervisor-cancel-after-pause-settles-cancelled", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const inFlight = gate()
+      const release = gate()
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record, {
+          onNode: (input) =>
+            input.node === "a"
+              ? Effect.gen(function* () {
+                  inFlight.release()
+                  yield* Effect.promise(() => release.promise)
+                })
+              : Effect.void,
+        }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "cancel after pause" }))
+      await inFlight.promise
+      await Effect.runPromise(supervisor.pause(runId))
+      release.release()
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("paused")
+
+      // A cancel of a parked run is terminal: `settled` reports the durable status, because that is
+      // what the CLI turns into an exit code.
+      await Effect.runPromise(supervisor.cancel(runId))
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("cancelled")
+      expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "cancelled" })
+      expect(await typesOf(env, runId)).toEqual([
+        "run.created",
+        "node.started",
+        "run.paused",
+        "node.succeeded",
+        "run.cancelled",
+      ])
+      // Nothing is left to resume: the run already ended.
+      const resumed = await Effect.runPromise(
+        supervisor.resume(runId).pipe(Effect.catch((error) => Effect.succeed(controlFailure(error)))),
+      )
+      expect(resumed).toEqual({ tag: "AutogitSupervisor.RunNotActive", status: "cancelled" })
+    } finally {
+      await env.cleanup()
+    }
+  })
 })
 
 describe("supervisor run loop ownership (fix round 1)", () => {
