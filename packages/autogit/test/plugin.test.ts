@@ -44,6 +44,22 @@ function capture() {
       reload: () => Effect.void,
       list: () => Effect.die("unused command.list"),
     },
+    // The plugin registers every AutoGIT surface (P1-11.1), so the capture stubs the RPC and agent
+    // domains too; the surfaces' own tests drive the captured editors.
+    rpc: Object.assign(unused("rpc.client"), {
+      register: (_definition: unknown, _handlers: unknown) =>
+        Effect.succeed({ dispose: Effect.void, events: { emit: () => Effect.void } }),
+    }),
+    agent: {
+      get: () => Effect.die("unused agent.get"),
+      list: () => Effect.die("unused agent.list"),
+      reload: () => Effect.void,
+      transform: (callback) =>
+        Effect.sync(() => (
+          callback({ list: () => [], get: () => undefined, default: () => {}, update: () => {}, remove: () => {} }),
+          { dispose: Effect.void }
+        )),
+    },
   })
   return { tools, commands, context }
 }
@@ -53,8 +69,15 @@ describe("AutoGIT plugin", () => {
     const captured = capture()
     await Effect.runPromise(Effect.scoped(AutogitPlugin.effect(captured.context)))
 
-    expect(captured.tools.map((tool) => tool.name)).toEqual(["autogit_ping"])
-    expect(captured.commands.map((command) => command.name)).toEqual(["autogit-ping"])
+    expect(captured.tools.map((tool) => tool.name)).toEqual(["autogit_ping", "autogit_status"])
+    expect(captured.commands.map((command) => command.name)).toEqual([
+      "autogit-ping",
+      "autogit",
+      "autogit-status",
+      "autogit-resume",
+      "autogit-pause",
+      "autogit-cancel",
+    ])
   })
 
   test("the autogit_ping tool reports that the plugin is installed", async () => {
