@@ -862,6 +862,68 @@ describe("supervisor run loop ownership (fix round 1)", () => {
   })
 })
 
+describe("supervisor stale record repair (fix round 1)", () => {
+  test("supervisor-resume-repairs-a-record-whose-run-already-ended", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const supervisor = openSupervisor(env, {
+        nodes: { a: fn("a") },
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, {}),
+        runNode: nodeRunner(env, record),
+      })
+      // A crash left the KV record claiming `running` for a run whose log is already terminal.
+      const ended = await seedRun(env, { title: "already done", events: [{ type: "run.succeeded" }] })
+      await indexRun(env, ended.runId, "running")
+
+      expect(await Effect.runPromise(supervisor.resumeAll())).toEqual([])
+      // The record is repaired from the log, and the finished run is never re-prompted.
+      expect(await Effect.runPromise(env.host.kv.get(`run/${ended.runId}`))).toMatchObject({ status: "succeeded" })
+      expect(await typesOf(env, ended.runId)).toEqual(["run.created", "run.succeeded"])
+      expect(record.order).toEqual([])
+
+      // The finished run holds no concurrency slot, so the engine still starts a run.
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "next run" }))
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("succeeded")
+      expect(record.order).toEqual(["a"])
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-control-rejects-a-run-that-already-ended", async () => {
+    const env = await makeEnv()
+    try {
+      const supervisor = openSupervisor(env, {
+        nodes: { a: fn("a") },
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, {}),
+        runNode: nodeRunner(env, { order: [] }),
+      })
+      // The same stale record, reached through a `resume` instead of a `pause` this time.
+      const ended = await seedRun(env, { title: "durably succeeded", events: [{ type: "run.succeeded" }] })
+      await indexRun(env, ended.runId, "running")
+      await Effect.runPromise(supervisor.resumeAll())
+
+      // A run that ended in an earlier process life is not adoptable: no control event may be
+      // appended to its log, and `run.json` keeps the durable status.
+      const paused = await Effect.runPromise(
+        supervisor.pause(ended.runId).pipe(Effect.catch((error) => Effect.succeed(controlFailure(error)))),
+      )
+      const cancelled = await Effect.runPromise(
+        supervisor.cancel(ended.runId).pipe(Effect.catch((error) => Effect.succeed(controlFailure(error)))),
+      )
+      expect(paused).toEqual({ tag: "AutogitSupervisor.UnknownRun" })
+      expect(cancelled).toEqual({ tag: "AutogitSupervisor.UnknownRun" })
+      expect(await typesOf(env, ended.runId)).toEqual(["run.created", "run.succeeded"])
+      expect(await Effect.runPromise(env.host.kv.get(`run/${ended.runId}`))).toMatchObject({ status: "succeeded" })
+    } finally {
+      await env.cleanup()
+    }
+  })
+})
+
 describe("supervisor progress (AC5)", () => {
   test("supervisor-progress-synthetic-resume-false", async () => {
     // The host adapter over a real plugin ctx: progress must reach v2 as a synthetic message that
