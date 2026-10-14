@@ -152,6 +152,8 @@ function nodeRunner(
     readonly terminal?: boolean
     /** Records `node.failed` with the executor's payload shape instead of `node.succeeded`. */
     readonly failed?: boolean
+    /** The outcome the node's terminal event records; `succeeded` unless the runner says otherwise. */
+    readonly outcome?: string
   } = {},
 ) {
   return (input: { runId: string; node: NodeId; attempt: number }): Effect.Effect<{ terminal: boolean }, Error> =>
@@ -208,7 +210,7 @@ function nodeRunner(
           runId: input.runId,
           node: input.node,
           attempt,
-          outcome: "succeeded",
+          outcome: hooks.outcome ?? "succeeded",
           artifactRef: `artifacts/${input.node}/0.json`,
         },
       })
@@ -1017,6 +1019,109 @@ describe("supervisor guards (fix round 1)", () => {
       expect(String(failed?.payload.reason)).toContain("ceiling")
       expect(record.order.length).toBe(8)
       expect(events.filter((event) => event.type === "node.started")).toHaveLength(record.order.length)
+    } finally {
+      await env.cleanup()
+    }
+  })
+})
+
+describe("supervisor terminal and budget routing (fix round 1)", () => {
+  test("supervisor-terminal-outcome-settles-as-needs-attention", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const supervisor = openSupervisor(env, {
+        nodes: { a: fn("a") },
+        startNode: () => nodeId("a"),
+        // `package` reaches the bare terminal marker in both local mode and with a
+        // needs_attention outcome, so the node's own outcome picks the run event.
+        route: (view) => linearRoute(view, {}),
+        runNode: nodeRunner(env, record, { outcome: "needs_attention" }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "needs attention" }))
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("needs_attention")
+      expect(await typesOf(env, runId)).toEqual([
+        "run.created",
+        "node.started",
+        "node.succeeded",
+        "route.decided",
+        "run.needs_attention",
+      ])
+      expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "needs_attention" })
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-budget-exceeded-routes-to-needs-attention", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const supervisor = openSupervisor(env, {
+        nodes: { a: fn("a") },
+        startNode: () => nodeId("a"),
+        // Exhaustion never publishes: it routes to a needs_attention outcome (PRD §6.5.3, §7.3).
+        route: (view) => (view.budget.exhausted ? { to: "run.needs_attention", reason: "budget exhausted" } : linearRoute(view, {})),
+        runNode: nodeRunner(env, record, {
+          // The budget checker (P1-10) records `budget.exceeded` before the node's terminal event.
+          onNode: (input) =>
+            appendEvent({
+              runDir: path.join(env.base, "runs", input.runId),
+              type: "budget.exceeded",
+              payload: { runId: input.runId, reason: "token budget exhausted" },
+            }),
+        }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "budget exhausted" }))
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("needs_attention")
+      expect(await typesOf(env, runId)).toEqual([
+        "run.created",
+        "node.started",
+        "budget.exceeded",
+        "node.succeeded",
+        "route.decided",
+        "run.needs_attention",
+      ])
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-resume-completes-a-run-that-stopped-before-its-outcome", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const supervisor = openSupervisor(env, {
+        nodes: { a: fn("a") },
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, {}),
+        runNode: nodeRunner(env, record),
+      })
+      // A crash between the last route decision and the run event: the log ends mid-run, and the
+      // KV record still says `running`.
+      const dangling = await seedRun(env, {
+        title: "dangling",
+        events: [
+          { type: "node.started", payload: { node: "a", attempt: 0, sessionID: "ses_a_1", messageID: "msg_a_1" } },
+          { type: "node.succeeded", payload: { node: "a", attempt: 0, outcome: "succeeded" } },
+          { type: "route.decided", payload: { from: "a", to: "terminal", reason: "a: test edge -> terminal" } },
+        ],
+      })
+      await indexRun(env, dangling.runId, "running")
+
+      expect(await Effect.runPromise(supervisor.resumeAll())).toEqual([])
+      // The missing run event is derived from the router's own decision, and nothing re-runs.
+      expect(await typesOf(env, dangling.runId)).toEqual([
+        "run.created",
+        "node.started",
+        "node.succeeded",
+        "route.decided",
+        "run.succeeded",
+      ])
+      expect(record.order).toEqual([])
+      expect(await Effect.runPromise(env.host.kv.get(`run/${dangling.runId}`))).toMatchObject({ status: "succeeded" })
     } finally {
       await env.cleanup()
     }
