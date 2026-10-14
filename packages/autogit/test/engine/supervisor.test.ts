@@ -102,6 +102,15 @@ function deps(env: Env, options: StoreOptions): SupervisorDeps {
   }
 }
 
+/** A deterministic handshake: no wall clock, no polling. */
+function gate() {
+  let release!: () => void
+  const promise = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { promise, release }
+}
+
 function nodeId(id: string): NodeId {
   return id as NodeId
 }
@@ -492,6 +501,113 @@ describe("supervisor resume on start (AC2)", () => {
       }
       // The KV order is the resume order, so the same run is always the one kept.
       expect(resumedRun).toBe([...runs].sort((left, right) => left.runId.localeCompare(right.runId))[0]?.runId)
+    } finally {
+      await env.cleanup()
+    }
+  })
+})
+
+describe("supervisor pause (AC4)", () => {
+  test("supervisor-pause-stops-after-current", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const inFlight = gate()
+      const release = gate()
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record, {
+          onNode: (input) =>
+            input.node === "a"
+              ? Effect.gen(function* () {
+                  inFlight.release()
+                  yield* Effect.promise(() => release.promise)
+                })
+              : Effect.void,
+        }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "pause" }))
+      // The pause is durable while node `a` is still in flight.
+      await inFlight.promise
+      await Effect.runPromise(supervisor.pause(runId))
+      expect(await typesOf(env, runId)).toEqual(["run.created", "node.started", "run.paused"])
+
+      release.release()
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("paused")
+
+      // The in-flight node ran to its terminal event and the loop stopped there: node `b` was never
+      // scheduled, and the route out of `a` was never recorded.
+      expect(record.order).toEqual(["a"])
+      expect(await typesOf(env, runId)).toEqual([
+        "run.created",
+        "node.started",
+        "run.paused",
+        "node.succeeded",
+      ])
+      expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "paused" })
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-pause-then-resume-continues", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const inFlight = gate()
+      const release = gate()
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record, {
+          onNode: (input) =>
+            input.node === "a"
+              ? Effect.gen(function* () {
+                  inFlight.release()
+                  yield* Effect.promise(() => release.promise)
+                })
+              : Effect.void,
+        }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "pause then resume" }))
+      await inFlight.promise
+      await Effect.runPromise(supervisor.pause(runId))
+      release.release()
+      await Effect.runPromise(supervisor.settled(runId))
+
+      // `resume` records the route the parked loop never reached, then schedules the next node.
+      await Effect.runPromise(supervisor.resume(runId))
+      expect(await typesOf(env, runId)).toEqual([
+        "run.created",
+        "node.started",
+        "run.paused",
+        "node.succeeded",
+        "run.resumed",
+        "route.decided",
+      ])
+
+      // The run continues from the node the router would have chosen, and reaches its terminal
+      // status without re-running the node that already finished.
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("succeeded")
+      expect(record.order).toEqual(["a", "b"])
+      expect(await typesOf(env, runId)).toEqual([
+        "run.created",
+        "node.started",
+        "run.paused",
+        "node.succeeded",
+        "run.resumed",
+        "route.decided",
+        "node.started",
+        "node.succeeded",
+        "route.decided",
+        "run.succeeded",
+      ])
+      expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "succeeded" })
     } finally {
       await env.cleanup()
     }

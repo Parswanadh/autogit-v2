@@ -180,15 +180,12 @@ function modelOf(events: readonly RunEvent[], node: string): string | undefined 
 }
 
 /**
- * Where a resumed run re-enters. The newest attempt without a terminal event re-enters with the
- * same write-ahead IDs (PRD §6.5.5); nodes with a terminal event are never re-prompted. When every
- * started attempt is settled, the last route decision names the next node, and `undefined` means
- * the run has nothing left to schedule.
+ * Where a resumed run re-enters from the recorded log. The newest attempt without a terminal event
+ * re-enters with the same write-ahead IDs (PRD §6.5.5); nodes with a terminal event are never
+ * re-prompted. Once every started attempt is settled, the last route decision names the next node,
+ * and `undefined` means the log has no answer yet — the router decides then.
  */
-function entryNodeOf(
-  events: readonly RunEvent[],
-  first: (input: { discoveryMode: boolean }) => NodeId,
-): NodeId | undefined {
+function entryNodeOf(events: readonly RunEvent[]): NodeId | undefined {
   const unfinished = events
     .filter((event) => event.type === "node.started")
     .map((event) => coordsOf(event.payload))
@@ -197,11 +194,9 @@ function entryNodeOf(
   if (unfinished !== undefined) return unfinished.node as NodeId
   const lastRoute = events.filter((event) => event.type === "route.decided").at(-1)
   const to = lastRoute === undefined ? undefined : stringField(lastRoute.payload, "to")
-  if (to !== undefined) {
-    if (to === "terminal" || terminalOf(to as RouteDecision["to"]) !== null) return undefined
-    return to as NodeId
-  }
-  return first({ discoveryMode: discoveryModeOf(events) })
+  if (to === undefined) return undefined
+  if (to === "terminal" || terminalOf(to as RouteDecision["to"]) !== null) return undefined
+  return to as NodeId
 }
 
 /**
@@ -226,6 +221,32 @@ function terminalFromOutcome(outcome: string): RunEventType {
 
 function statusEventOf(outcome: string): RunEventType {
   return outcome === "succeeded" ? "run.succeeded" : "run.failed"
+}
+
+/** A decision points at another node exactly when it is neither a marker nor a run status. */
+function isNodeDecision(to: RouteDecision["to"]): to is NodeId {
+  return to !== "terminal" && terminalOf(to) === null
+}
+
+/**
+ * The newest node that finished without a route recorded after it — the loop parked there (a pause
+ * parks between the route decision and the next node start, so this only happens when a run stops
+ * between a node's terminal event and its `route.decided`).
+ */
+function lastSettledNodeOf(events: readonly RunEvent[]): string | undefined {
+  const terminalAt = lastIndexOf(events, (event) => event.type === "node.succeeded" || event.type === "node.failed")
+  if (terminalAt < 0) return undefined
+  const routeAt = lastIndexOf(events, (event) => event.type === "route.decided")
+  if (routeAt > terminalAt) return undefined
+  return stringField(events[terminalAt]?.payload, "node")
+}
+
+function lastIndexOf(events: readonly RunEvent[], predicate: (event: RunEvent) => boolean): number {
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]
+    if (event !== undefined && predicate(event)) return index
+  }
+  return -1
 }
 
 /**
@@ -298,6 +319,24 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
 
   const postProgress = (runId: string, text: string) => hostError(postProgressText(deps.host, runSessionIDOf(runId), text))
 
+  /** Records the run event a terminal decision implies. */
+  const recordTerminal = (
+    state: RunState,
+    runId: string,
+    from: string,
+    outcome: string,
+    decision: RouteDecision,
+  ): Effect.Effect<void, Error> =>
+    Effect.gen(function* () {
+      if (decision.to === "terminal") {
+        // `package` reaches `terminal` both locally and with a needs_attention outcome, so the
+        // node's own outcome decides which run event records it.
+        yield* record(state, runId, terminalFromOutcome(outcome), { from, reason: decision.reason })
+        return
+      }
+      yield* record(state, runId, terminalOf(decision.to) ?? "run.failed", { from, reason: decision.reason })
+    })
+
   const openRunSession = (state: RunState, runId: string) =>
     hostError(deps.createRunSession({ runId, title: state.title, runSessionID: runSessionIDOf(runId) }))
 
@@ -328,6 +367,9 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
         yield* record(state, runId, statusEventOf(outcome), { node, reason: `node ${node} ended the run` })
         return
       }
+      // A pause stops scheduling before the route is recorded, so run.json keeps reading `paused`
+      // while the loop is parked instead of flipping back to `running` on the next event.
+      if (state.control.paused) return
       const decision = deps.route(viewOf(after, node))
       yield* record(state, runId, "route.decided", {
         from: node,
@@ -337,18 +379,11 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       })
       yield* postProgress(runId, routeDecidedText({ from: node, to: decision.to, reason: decision.reason }))
       if (state.control.cancelled) return
-      switch (decision.to) {
-        case "terminal":
-          yield* record(state, runId, terminalFromOutcome(outcome), { from: node, reason: decision.reason })
-          return
-        case "run.succeeded":
-        case "run.failed":
-        case "run.needs_attention":
-          yield* record(state, runId, decision.to, { from: node, reason: decision.reason })
-          return
-        default:
-          return yield* step(state, runId, decision.to)
+      if (!isNodeDecision(decision.to)) {
+        yield* recordTerminal(state, runId, node, outcome, decision)
+        return
       }
+      return yield* step(state, runId, decision.to)
     })
 
   const runLoop = (state: RunState, runId: string, entry: NodeId): Effect.Effect<void, Error> =>
@@ -389,10 +424,10 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
   }
 
   /** A run whose log ends at a terminal route decision never recorded its run event. */
-  const finishDangling = (state: RunState, runId: string, events: readonly RunEvent[]): Effect.Effect<void, Error> =>
+  const finishDangling = (state: RunState, runId: string, events: readonly RunEvent[]): Effect.Effect<boolean, Error> =>
     Effect.gen(function* () {
       const lastRoute = events.filter((event) => event.type === "route.decided").at(-1)
-      if (lastRoute === undefined || stringField(lastRoute.payload, "to") !== "terminal") return
+      if (lastRoute === undefined || stringField(lastRoute.payload, "to") !== "terminal") return false
       const from = stringField(lastRoute.payload, "from")
       const outcome = from === undefined ? "unknown" : (foldEvents(events).nodes[from]?.lastOutcome ?? "unknown")
       const reason = stringField(lastRoute.payload, "reason")
@@ -400,6 +435,44 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
         ...(from === undefined ? {} : { from }),
         ...(reason === undefined ? {} : { reason }),
       })
+      return true
+    })
+
+  /**
+   * Where a resumed run re-enters. The recorded route, an unfinished attempt or the start node
+   * answer it directly; a run that stopped between a node's terminal event and its route decision
+   * asks the router, which returns the same decision the loop would have recorded.
+   */
+  const resumeEntryOf = (
+    state: RunState,
+    runId: string,
+    events: readonly RunEvent[],
+  ): Effect.Effect<{ readonly node: NodeId } | undefined, Error> =>
+    Effect.gen(function* () {
+      const entry = entryNodeOf(events)
+      if (entry !== undefined) return { node: entry }
+      const settled = lastSettledNodeOf(events)
+      if (settled === undefined) {
+        // Nothing started yet, or the log stopped between a terminal route and its run event.
+        const finished = yield* finishDangling(state, runId, events)
+        return finished ? undefined : { node: entryOf({ discoveryMode: discoveryModeOf(events) }) }
+      }
+      const decision = deps.route(viewOf(events, settled as NodeId))
+      if (!isNodeDecision(decision.to)) {
+        const outcome = foldEvents(events).nodes[settled]?.lastOutcome ?? "unknown"
+        yield* recordTerminal(state, runId, settled, outcome, decision)
+        return undefined
+      }
+      // Record the decision the loop never reached: the router is pure, so this is the same
+      // `route.decided` the parked loop would have appended.
+      yield* record(state, runId, "route.decided", {
+        from: settled,
+        to: decision.to,
+        reason: decision.reason,
+        ...(decision.warning === undefined ? {} : { warning: decision.warning }),
+      })
+      yield* postProgress(runId, routeDecidedText({ from: settled, to: decision.to, reason: decision.reason }))
+      return { node: decision.to }
     })
 
   const requireActive = (runId: string): Effect.Effect<RunState, UnknownRun | RunNotActive> =>
@@ -419,9 +492,9 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
   const activeRunIds = () =>
     [...states.values()].filter((state) => !TERMINAL.has(state.status)).map((state) => state.runId)
 
-  const resumeRecord = (entry: { readonly key: string }): Effect.Effect<string | undefined, Error> =>
+  const resumeRecord = (candidate: { readonly key: string }): Effect.Effect<string | undefined, Error> =>
     Effect.gen(function* () {
-      const runId = entry.key.slice(RUN_INDEX_PREFIX.length)
+      const runId = candidate.key.slice(RUN_INDEX_PREFIX.length)
       if (states.has(runId)) return undefined
       const events = yield* deps.readEvents(runDirOf(runId))
       const snapshot = foldEvents(events)
@@ -434,12 +507,9 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       }
       // A paused run keeps its slot and waits for an explicit resume (PRD §6.5.5).
       if (snapshot.status === "paused") return undefined
-      const node = entryNodeOf(events, entryOf)
-      if (node === undefined) {
-        yield* finishDangling(state, runId, events)
-        return undefined
-      }
-      yield* startLoop(state, runId, node)
+      const entry = yield* resumeEntryOf(state, runId, events)
+      if (entry === undefined) return undefined
+      yield* startLoop(state, runId, entry.node)
       return runId
     })
 
@@ -499,12 +569,9 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
         state.control.paused = false
         yield* record(state, runId, "run.resumed", { reason: "resume requested" })
         const events = yield* deps.readEvents(runDirOf(runId))
-        const node = entryNodeOf(events, entryOf)
-        if (node === undefined) {
-          yield* finishDangling(state, runId, events)
-          return
-        }
-        yield* startLoop(state, runId, node)
+        const entry = yield* resumeEntryOf(state, runId, events)
+        if (entry === undefined) return
+        yield* startLoop(state, runId, entry.node)
       }),
 
     cancel: (runId) =>
