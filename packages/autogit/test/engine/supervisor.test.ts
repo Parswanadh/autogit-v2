@@ -6,7 +6,7 @@ import { Effect } from "effect"
 import { Model } from "@opencode/schema/model"
 import { Session } from "@opencode/schema/session"
 import { SessionMessage } from "@opencode/schema/session-message"
-import { fakeInbox, makeFakeHost } from "../../src/host/index.js"
+import { fakeInbox, makeCtxHost, makeFakeHost } from "../../src/host/index.js"
 import type { AutogitHost } from "../../src/host/index.js"
 import { foldEvents } from "../../src/engine/events.js"
 import type { RunEventType } from "../../src/engine/events.js"
@@ -15,6 +15,9 @@ import type { NodeDef } from "../../src/engine/graph.js"
 import type { NodeId, RouteDecision, RunView } from "../../src/engine/routers.js"
 import type { Supervisor, SupervisorDeps } from "../../src/engine/supervisor.js"
 import { makeSupervisor, runSessionIDOf } from "../../src/engine/supervisor.js"
+import { nodeEndedText, nodeStartedText, routeDecidedText } from "../../src/surface/progress.js"
+import type { SessionInbox } from "@opencode/schema/session-inbox"
+import { host as makePluginContext } from "../../../core/test/plugin/host"
 
 const MODEL = Model.Ref.parse("prov/model-a")
 
@@ -713,6 +716,108 @@ describe("supervisor cancel (AC3)", () => {
       expect(await Bun.file(path.join(workspace, "README.md")).text()).toBe("# generated project")
       expect(await Bun.file(path.join(workspace, ".git", "HEAD")).text()).toBe("ref: refs/heads/autogit/verify-1")
       expect(await stat(path.join(env.base, "runs", runId, "events.jsonl"))).toBeDefined()
+    } finally {
+      await env.cleanup()
+    }
+  })
+})
+
+describe("supervisor progress (AC5)", () => {
+  test("supervisor-progress-synthetic-resume-false", async () => {
+    // The host adapter over a real plugin ctx: progress must reach v2 as a synthetic message that
+    // admits without resuming, so the run session is never woken by the supervisor.
+    const inner = makeFakeHost()
+    const synthetic: Array<{ sessionID: string; text: string; resume: boolean | undefined }> = []
+    const ctx = makePluginContext({
+      session: {
+        create: (input) => {
+          if (input === undefined || input.id === undefined || input.model === undefined || input.title === undefined)
+            return Effect.die(new Error("the supervisor creates run sessions with an id, model and title"))
+          return inner.createSession({
+            id: input.id,
+            parentID: input.parentID,
+            agent: String(input.agent),
+            model: input.model,
+            title: input.title,
+            location: input.location,
+            metadata: input.metadata ?? {},
+            permissions: input.permissions === undefined ? undefined : [...input.permissions],
+          })
+        },
+        synthetic: (input) =>
+          Effect.gen(function* () {
+            synthetic.push({ sessionID: input.sessionID, text: input.text, resume: input.resume })
+            yield* inner.postProgress(input.sessionID, input.text)
+            return undefined as unknown as SessionInbox.Synthetic
+          }),
+      },
+      storage: {
+        get: () => Effect.succeed(undefined),
+        set: () => Effect.void,
+        remove: () => Effect.void,
+        scan: () => Effect.succeed({ entries: [] }),
+      },
+    })
+    const adapter = makeCtxHost(ctx)
+
+    const runSessionID = Session.ID.make("ses_autogit_run_progress")
+    await Effect.runPromise(
+      adapter.createSession({
+        id: runSessionID,
+        agent: "autogit",
+        model: Model.Ref.parse("prov/model-a"),
+        title: "AutoGIT: progress",
+        metadata: {},
+      }),
+    )
+    await Effect.runPromise(
+      adapter.postProgress(
+        runSessionID,
+        nodeStartedText({ runId: "run_progress", node: "requirements", attempt: 1, model: "prov/model-a" }),
+      ),
+    )
+
+    const text = nodeStartedText({ runId: "run_progress", node: "requirements", attempt: 1, model: "prov/model-a" })
+    expect(synthetic).toEqual([{ sessionID: runSessionID, text, resume: false }])
+    // The run session holds the synthetic message and no user message.
+    expect(fakeInbox(inner, runSessionID)).toEqual([{ id: expect.any(String), type: "synthetic", text }])
+  })
+
+  test("supervisor-progress-per-node-start-end-route", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "progress" }))
+      await Effect.runPromise(supervisor.settled(runId))
+      const runSessionID = runSessionIDOf(runId)
+
+      // One post per node start, one per node end and one per route decision, in order.
+      const expected = [
+        nodeStartedText({ runId, node: nodeId("a"), attempt: 1 }),
+        nodeEndedText({ runId, node: nodeId("a"), outcome: "succeeded", attempt: 1 }),
+        routeDecidedText({ from: "a", to: "b", reason: "a: test edge -> b" }),
+        nodeStartedText({ runId, node: nodeId("b"), attempt: 1 }),
+        nodeEndedText({ runId, node: nodeId("b"), outcome: "succeeded", attempt: 1 }),
+        routeDecidedText({ from: "b", to: "terminal", reason: "b: no edge in the test graph" }),
+      ]
+      expect(env.progress.map((entry) => entry.text)).toEqual(expected)
+      // Every post targets the run session, and every one is synthetic: the run session holds no
+      // user message, so no progress post ever resumed it.
+      expect(env.progress.every((entry) => entry.runSessionID === runSessionID)).toBe(true)
+      const inbox = fakeInbox(env.inner, runSessionID)
+      expect(inbox.map((message) => message.text)).toEqual(expected)
+      expect(inbox.every((message) => message.type === "synthetic")).toBe(true)
+      // The node sessions are the ones that were prompted.
+      expect(fakeInbox(env.inner, Session.ID.make("ses_a_1"))).toEqual([
+        { id: expect.any(String), type: "user", text: "Run node a." },
+      ])
     } finally {
       await env.cleanup()
     }

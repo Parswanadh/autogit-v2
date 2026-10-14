@@ -337,6 +337,18 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       yield* record(state, runId, terminalOf(decision.to) ?? "run.failed", { from, reason: decision.reason })
     })
 
+  /** Records the route decision durably, then posts it, before the loop acts on it. */
+  const recordRoute = (state: RunState, runId: string, from: string, decision: RouteDecision) =>
+    Effect.gen(function* () {
+      yield* record(state, runId, "route.decided", {
+        from,
+        to: decision.to,
+        reason: decision.reason,
+        ...(decision.warning === undefined ? {} : { warning: decision.warning }),
+      })
+      yield* postProgress(runId, routeDecidedText({ from, to: decision.to, reason: decision.reason }))
+    })
+
   const openRunSession = (state: RunState, runId: string) =>
     hostError(deps.createRunSession({ runId, title: state.title, runSessionID: runSessionIDOf(runId) }))
 
@@ -371,13 +383,7 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       // while the loop is parked instead of flipping back to `running` on the next event.
       if (state.control.paused) return
       const decision = deps.route(viewOf(after, node))
-      yield* record(state, runId, "route.decided", {
-        from: node,
-        to: decision.to,
-        reason: decision.reason,
-        ...(decision.warning === undefined ? {} : { warning: decision.warning }),
-      })
-      yield* postProgress(runId, routeDecidedText({ from: node, to: decision.to, reason: decision.reason }))
+      yield* recordRoute(state, runId, node, decision)
       if (state.control.cancelled) return
       if (!isNodeDecision(decision.to)) {
         yield* recordTerminal(state, runId, node, outcome, decision)
@@ -428,13 +434,13 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
     Effect.gen(function* () {
       const lastRoute = events.filter((event) => event.type === "route.decided").at(-1)
       if (lastRoute === undefined || stringField(lastRoute.payload, "to") !== "terminal") return false
-      const from = stringField(lastRoute.payload, "from")
-      const outcome = from === undefined ? "unknown" : (foldEvents(events).nodes[from]?.lastOutcome ?? "unknown")
-      const reason = stringField(lastRoute.payload, "reason")
-      yield* record(state, runId, terminalFromOutcome(outcome), {
-        ...(from === undefined ? {} : { from }),
-        ...(reason === undefined ? {} : { reason }),
-      })
+      const from = stringField(lastRoute.payload, "from") ?? ""
+      const outcome = foldEvents(events).nodes[from]?.lastOutcome ?? "unknown"
+      const decision: RouteDecision = {
+        to: "terminal",
+        reason: stringField(lastRoute.payload, "reason") ?? "the run stopped before recording its outcome",
+      }
+      yield* recordTerminal(state, runId, from, outcome, decision)
       return true
     })
 
@@ -465,13 +471,7 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       }
       // Record the decision the loop never reached: the router is pure, so this is the same
       // `route.decided` the parked loop would have appended.
-      yield* record(state, runId, "route.decided", {
-        from: settled,
-        to: decision.to,
-        reason: decision.reason,
-        ...(decision.warning === undefined ? {} : { warning: decision.warning }),
-      })
-      yield* postProgress(runId, routeDecidedText({ from: settled, to: decision.to, reason: decision.reason }))
+      yield* recordRoute(state, runId, settled, decision)
       return { node: decision.to }
     })
 
