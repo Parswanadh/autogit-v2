@@ -1,0 +1,516 @@
+// Run supervisor (PRD §6.2, §6.5.5). It owns the run loop — start → node → route → … → terminal —
+// resume-on-plugin-start, pause and cancel, and it drives v2 only through the P1-05 `AutogitHost`.
+// Node execution itself belongs to the executor (P1-07) and routing to the routers (P1-08): both
+// are injected, so the loop is table-driven and unit-testable without a model.
+import { Data, DateTime, Deferred, Effect } from "effect"
+import { Session } from "@opencode/schema/session"
+import type { AutogitHost, SessionID } from "../host/interface.js"
+import { foldEvents } from "./events.js"
+import type { RunEvent, RunEventType, RunSnapshot } from "./events.js"
+import type { RunIndexRecord } from "./run-store.js"
+import { NODES, startNode, terminalOf } from "./graph.js"
+import type { NodeDef } from "./graph.js"
+import { nodeEndedText, nodeStartedText, postProgressText, routeDecidedText } from "../surface/progress.js"
+import type { NodeId, RouteDecision, RunView } from "./routers.js"
+
+export type RunStatus = "queued" | "running" | "paused" | "succeeded" | "needs_attention" | "failed" | "cancelled"
+
+export class UnknownRun extends Data.TaggedError("AutogitSupervisor.UnknownRun")<{
+  readonly runId: string
+  readonly message: string
+}> {}
+
+export class RunNotActive extends Data.TaggedError("AutogitSupervisor.RunNotActive")<{
+  readonly runId: string
+  readonly status: RunStatus
+  readonly message: string
+}> {}
+
+export class ConcurrencyReached extends Data.TaggedError("AutogitSupervisor.ConcurrencyReached")<{
+  readonly maxConcurrentRuns: number
+  readonly active: readonly string[]
+  readonly message: string
+}> {}
+
+export interface SupervisorDeps {
+  readonly host: AutogitHost
+  readonly runDirOf: (runId: string) => string
+  /** Creates the run directory, birth event and snapshot (P1-04 `createRun`). */
+  readonly createRun: (input: {
+    readonly title: string
+  }) => Effect.Effect<{ readonly runId: string; readonly runDir: string; readonly index: RunIndexRecord }, Error>
+  /** Creates or adopts the top-level run session (PRD §6.4); re-entry is idempotent by ID. */
+  readonly createRunSession: (input: {
+    readonly runId: string
+    readonly title: string
+    readonly runSessionID: SessionID
+  }) => Effect.Effect<unknown, unknown>
+  readonly readEvents: (runDir: string) => Effect.Effect<readonly RunEvent[], Error>
+  readonly appendEvent: (
+    runDir: string,
+    type: RunEventType,
+    payload?: Record<string, unknown>,
+  ) => Effect.Effect<RunEvent, Error>
+  /** Folds the log and publishes run.json (P1-04 `rebuildSnapshot`). */
+  readonly rebuildSnapshot: (runDir: string) => Effect.Effect<RunSnapshot, Error>
+  /** Runs one node attempt chain; the executor (P1-07) implements it and owns node events. */
+  readonly runNode: (input: {
+    readonly runId: string
+    readonly node: NodeId
+    readonly attempt: number
+  }) => Effect.Effect<{ readonly terminal: boolean }, Error>
+  readonly route: (view: RunView) => RouteDecision
+  /** Test-only table override; defaults to the PRD §7.1 graph. */
+  readonly nodes?: Readonly<Record<string, NodeDef>>
+  readonly startNode?: (input: { discoveryMode: boolean }) => NodeId
+  /** `concurrency.runs` (PRD §6.5.6); default 1. */
+  readonly maxConcurrentRuns?: number
+}
+
+export interface Supervisor {
+  start(input: { title: string }): Effect.Effect<{ runId: string }, Error>
+  /** Resumes the runs the KV index still reports as `running`, bounded by `concurrency.runs`. */
+  resumeAll(): Effect.Effect<ReadonlyArray<string>, Error>
+  pause(runId: string): Effect.Effect<void, Error>
+  resume(runId: string): Effect.Effect<void, Error>
+  cancel(runId: string): Effect.Effect<void, Error>
+  /** Settles when the run's loop stops — parked by a pause, or terminal. */
+  settled(runId: string): Effect.Effect<RunStatus, Error>
+}
+
+/**
+ * The run session ID is derived from the run ID, never generated: a resumed run must post progress
+ * into the same session, and `session.create` adopts an existing ID (PRD §6.5.5).
+ */
+export function runSessionIDOf(runId: string): SessionID {
+  return Session.ID.make(`ses_autogit_${runId}`)
+}
+
+const RUN_INDEX_PREFIX = "run/"
+
+const TERMINAL: ReadonlySet<RunStatus> = new Set<RunStatus>([
+  "succeeded",
+  "needs_attention",
+  "failed",
+  "cancelled",
+])
+
+interface RunControl {
+  paused: boolean
+  cancelled: boolean
+}
+
+interface RunState {
+  readonly runId: string
+  readonly title: string
+  readonly createdAt: string
+  readonly control: RunControl
+  /** Replaced whenever a loop starts; completed when that loop stops. */
+  parked: Deferred.Deferred<RunStatus, never>
+  status: RunStatus
+}
+
+interface AttemptCoords {
+  readonly node: string
+  /** 0-based, exactly as the run store records it. */
+  readonly attempt: number
+  readonly key: string | undefined
+}
+
+function stringField(payload: Record<string, unknown>, key: string): string | undefined {
+  const value = payload[key]
+  return typeof value === "string" ? value : undefined
+}
+
+function numberField(payload: Record<string, unknown>, key: string): number | undefined {
+  const value = payload[key]
+  return typeof value === "number" ? value : undefined
+}
+
+function coordsOf(payload: Record<string, unknown>): AttemptCoords | undefined {
+  const node = stringField(payload, "node")
+  const attempt = numberField(payload, "attempt")
+  if (node === undefined || attempt === undefined) return undefined
+  return { node, attempt, key: stringField(payload, "key") }
+}
+
+function sameAttempt(left: AttemptCoords | undefined, right: AttemptCoords): boolean {
+  return left !== undefined && left.node === right.node && left.attempt === right.attempt && left.key === right.key
+}
+
+/**
+ * An attempt has a terminal event when it succeeded, or when the node reported a failure that
+ * covers it. `node.failed` is per node and reports the attempts it burned, so it settles every
+ * attempt it covers; a fanout's per-key total over-covers, which only means one extra interrupt
+ * on an already-idle session (a no-op in v2).
+ */
+function isSettled(events: readonly RunEvent[], coords: AttemptCoords): boolean {
+  if (events.some((event) => event.type === "node.succeeded" && sameAttempt(coordsOf(event.payload), coords)))
+    return true
+  return events.some((event) => {
+    if (event.type !== "node.failed") return false
+    if (stringField(event.payload, "node") !== coords.node) return false
+    const burned = numberField(event.payload, "attempts") ?? 0
+    return burned > coords.attempt
+  })
+}
+
+/** Child sessions that started and have no terminal event yet: what `cancel` interrupts. */
+function liveChildSessions(events: readonly RunEvent[]): readonly string[] {
+  return events
+    .filter((event) => event.type === "node.started")
+    .map((event) => ({ payload: event.payload, coords: coordsOf(event.payload) }))
+    .filter((entry) => entry.coords !== undefined && !isSettled(events, entry.coords))
+    .map((entry) => stringField(entry.payload, "sessionID"))
+    .filter((sessionID): sessionID is string => sessionID !== undefined)
+}
+
+function discoveryModeOf(events: readonly RunEvent[]): boolean {
+  return events.some(
+    (event) => event.type === "node.started" && stringField(event.payload, "node") === "scout",
+  )
+}
+
+function modelOf(events: readonly RunEvent[], node: string): string | undefined {
+  const started = events.filter(
+    (event) => event.type === "node.started" && stringField(event.payload, "node") === node,
+  )
+  const last = started.at(-1)
+  return last === undefined ? undefined : stringField(last.payload, "model")
+}
+
+/**
+ * Where a resumed run re-enters. The newest attempt without a terminal event re-enters with the
+ * same write-ahead IDs (PRD §6.5.5); nodes with a terminal event are never re-prompted. When every
+ * started attempt is settled, the last route decision names the next node, and `undefined` means
+ * the run has nothing left to schedule.
+ */
+function entryNodeOf(
+  events: readonly RunEvent[],
+  first: (input: { discoveryMode: boolean }) => NodeId,
+): NodeId | undefined {
+  const unfinished = events
+    .filter((event) => event.type === "node.started")
+    .map((event) => coordsOf(event.payload))
+    .filter((coords) => coords !== undefined && !isSettled(events, coords))
+    .at(-1)
+  if (unfinished !== undefined) return unfinished.node as NodeId
+  const lastRoute = events.filter((event) => event.type === "route.decided").at(-1)
+  const to = lastRoute === undefined ? undefined : stringField(lastRoute.payload, "to")
+  if (to !== undefined) {
+    if (to === "terminal" || terminalOf(to as RouteDecision["to"]) !== null) return undefined
+    return to as NodeId
+  }
+  return first({ discoveryMode: discoveryModeOf(events) })
+}
+
+/** `package` is the only node that routes to the bare `terminal` marker (PRD §7.3). */
+function terminalFromOutcome(outcome: string): RunEventType {
+  return outcome === "succeeded" ? "run.succeeded" : "run.needs_attention"
+}
+
+function statusEventOf(outcome: string): RunEventType {
+  return outcome === "succeeded" ? "run.succeeded" : "run.failed"
+}
+
+/**
+ * The router input for the current node. Everything the durable log can answer is derived from it —
+ * discovery mode, fix mode, node outcomes, visit counts and budget exhaustion from a recorded
+ * `budget.exceeded`. The remaining routed inputs belong to the node runners (P1-10+) and to
+ * config resolution (P1-13), so they carry neutral defaults that keep the loop linear until those
+ * land: consensus selects, verification passes, evaluation meets its gate, publish stays local and
+ * unapproved.
+ */
+function viewOf(events: readonly RunEvent[], current: NodeId): RunView {
+  const snapshot = foldEvents(events)
+  const nodes = snapshot.nodes
+  const lastRoute = snapshot.lastRoute
+  return {
+    current,
+    discoveryMode: discoveryModeOf(events) || lastRoute?.to === "scout",
+    amendmentMode: lastRoute?.from === "diagnose" && lastRoute.to === "test_author",
+    fixMode: lastRoute?.from === "review" && lastRoute.to === "fix" ? "review" : "plan",
+    researchFailed: nodes["research"]?.lastOutcome === "failed",
+    researchRequired: false,
+    consensus: { score: 1, round: 1, proposalsThisRound: 1, maxRounds: 1, threshold: 0.7, minProposals: 1 },
+    review: { hasCritical: false, reviewCycle: nodes["review"]?.attempts ?? 0, maxReviewCycles: 2 },
+    verify: { verdict: "pass", stagnatedAfterEscalation: false },
+    diagnose: { strategy: "patch", testAmendments: 0, maxTestAmendments: 1 },
+    evaluate: { gateMet: true, evalRound: nodes["evaluate"]?.attempts ?? 0, maxEvalRounds: 3 },
+    pack: { outcome: nodes["package"]?.lastOutcome === "failed" ? "needs_attention" : "succeeded", publishMode: "local" },
+    pub: { approved: false, pushed: false, pushFailed: false },
+    budget: { exhausted: events.some((event) => event.type === "budget.exceeded") },
+  }
+}
+
+function indexStatusOf(value: unknown): string | undefined {
+  if (typeof value !== "object" || value === null) return undefined
+  const status = (value as { status?: unknown }).status
+  return typeof status === "string" ? status : undefined
+}
+
+export function makeSupervisor(deps: SupervisorDeps): Supervisor {
+  const nodes = deps.nodes ?? NODES
+  const entryOf = deps.startNode ?? startNode
+  const maxConcurrentRuns = deps.maxConcurrentRuns ?? 1
+  const states = new Map<string, RunState>()
+
+  const runDirOf = (runId: string) => deps.runDirOf(runId)
+
+  const hostError = <A>(effect: Effect.Effect<A, unknown>): Effect.Effect<A, Error> =>
+    Effect.mapError(effect, (cause) => new Error(`autogit supervisor: ${String(cause)}`))
+
+  const publishIndex = (state: RunState, runId: string, status: RunStatus, updatedAt: string) =>
+    hostError(
+      deps.host.kv.set(`${RUN_INDEX_PREFIX}${runId}`, {
+        runDir: runDirOf(runId),
+        status,
+        title: state.title,
+        createdAt: state.createdAt,
+        updatedAt,
+      } satisfies RunIndexRecord),
+    )
+
+  /** Every state change is durable before the supervisor acts on it, and run.json follows. */
+  const record = (state: RunState, runId: string, type: RunEventType, payload?: Record<string, unknown>) =>
+    Effect.gen(function* () {
+      const event = yield* deps.appendEvent(runDirOf(runId), type, { runId, ...payload })
+      const snapshot = yield* deps.rebuildSnapshot(runDirOf(runId))
+      state.status = snapshot.status
+      yield* publishIndex(state, runId, snapshot.status, snapshot.updatedAt)
+      return event
+    })
+
+  const postProgress = (runId: string, text: string) => hostError(postProgressText(deps.host, runSessionIDOf(runId), text))
+
+  const openRunSession = (state: RunState, runId: string) =>
+    hostError(deps.createRunSession({ runId, title: state.title, runSessionID: runSessionIDOf(runId) }))
+
+  const step = (state: RunState, runId: string, node: NodeId): Effect.Effect<void, Error> =>
+    Effect.gen(function* () {
+      // Pause and cancel are honoured between nodes: the in-flight node always runs to its
+      // terminal event, and a cancelled run never schedules another node.
+      if (state.control.cancelled || state.control.paused) return
+      const def = nodes[node]
+      if (def === undefined) {
+        yield* record(state, runId, "run.failed", {
+          node,
+          reason: `the engine graph declares no node "${node}"; known nodes: ${Object.keys(nodes).join(", ")}`,
+        })
+        return
+      }
+      const before = yield* deps.readEvents(runDirOf(runId))
+      // The attempt index comes from the durable log, so a resume re-enters the same write-ahead
+      // IDs instead of bumping them (PRD §6.5.5).
+      const attempt = (foldEvents(before).nodes[node]?.attempts ?? 0) + 1
+      yield* postProgress(runId, nodeStartedText({ runId, node, attempt, model: modelOf(before, node) }))
+      const result = yield* deps.runNode({ runId, node, attempt })
+      if (state.control.cancelled) return
+      const after = yield* deps.readEvents(runDirOf(runId))
+      const outcome = foldEvents(after).nodes[node]?.lastOutcome ?? "unknown"
+      yield* postProgress(runId, nodeEndedText({ runId, node, outcome, attempt }))
+      if (result.terminal) {
+        yield* record(state, runId, statusEventOf(outcome), { node, reason: `node ${node} ended the run` })
+        return
+      }
+      const decision = deps.route(viewOf(after, node))
+      yield* record(state, runId, "route.decided", {
+        from: node,
+        to: decision.to,
+        reason: decision.reason,
+        ...(decision.warning === undefined ? {} : { warning: decision.warning }),
+      })
+      yield* postProgress(runId, routeDecidedText({ from: node, to: decision.to, reason: decision.reason }))
+      if (state.control.cancelled) return
+      switch (decision.to) {
+        case "terminal":
+          yield* record(state, runId, terminalFromOutcome(outcome), { from: node, reason: decision.reason })
+          return
+        case "run.succeeded":
+        case "run.failed":
+        case "run.needs_attention":
+          yield* record(state, runId, decision.to, { from: node, reason: decision.reason })
+          return
+        default:
+          return yield* step(state, runId, decision.to)
+      }
+    })
+
+  const runLoop = (state: RunState, runId: string, entry: NodeId): Effect.Effect<void, Error> =>
+    Effect.gen(function* () {
+      yield* openRunSession(state, runId)
+      yield* step(state, runId, entry)
+    })
+
+  const supervise = (state: RunState, runId: string, entry: NodeId): Effect.Effect<void> =>
+    runLoop(state, runId, entry).pipe(
+      Effect.catch((error) =>
+        record(state, runId, "run.failed", { reason: `supervisor stopped the run: ${error.message}` }).pipe(
+          Effect.asVoid,
+          // Nothing is left to report to: a failure while recording the failure is a defect.
+          Effect.orDie,
+        ),
+      ),
+      // Suspended so the settled status is read when the loop stops, not when it starts.
+      Effect.ensuring(Effect.suspend(() => Deferred.succeed(state.parked, state.status))),
+    )
+
+  const startLoop = (state: RunState, runId: string, entry: NodeId): Effect.Effect<void, Error> =>
+    Effect.gen(function* () {
+      state.parked = Deferred.makeUnsafe<RunStatus>()
+      yield* Effect.forkDetach(supervise(state, runId, entry))
+    })
+
+  const adopt = (runId: string, events: readonly RunEvent[]): RunState => {
+    const created = events.find((event) => event.type === "run.created")
+    return {
+      runId,
+      title: created === undefined ? "" : (stringField(created.payload, "title") ?? ""),
+      createdAt: created === undefined ? "" : DateTime.formatIso(created.at),
+      control: { paused: false, cancelled: false },
+      parked: Deferred.makeUnsafe<RunStatus>(),
+      status: "running",
+    }
+  }
+
+  /** A run whose log ends at a terminal route decision never recorded its run event. */
+  const finishDangling = (state: RunState, runId: string, events: readonly RunEvent[]): Effect.Effect<void, Error> =>
+    Effect.gen(function* () {
+      const lastRoute = events.filter((event) => event.type === "route.decided").at(-1)
+      if (lastRoute === undefined || stringField(lastRoute.payload, "to") !== "terminal") return
+      const from = stringField(lastRoute.payload, "from")
+      const outcome = from === undefined ? "unknown" : (foldEvents(events).nodes[from]?.lastOutcome ?? "unknown")
+      const reason = stringField(lastRoute.payload, "reason")
+      yield* record(state, runId, terminalFromOutcome(outcome), {
+        ...(from === undefined ? {} : { from }),
+        ...(reason === undefined ? {} : { reason }),
+      })
+    })
+
+  const requireActive = (runId: string): Effect.Effect<RunState, UnknownRun | RunNotActive> =>
+    Effect.gen(function* () {
+      const state = states.get(runId)
+      if (state === undefined)
+        return yield* new UnknownRun({ runId, message: `no supervised run "${runId}" in this process` })
+      if (TERMINAL.has(state.status))
+        return yield* new RunNotActive({
+          runId,
+          status: state.status,
+          message: `run ${runId} already ended with status ${state.status}`,
+        })
+      return state
+    })
+
+  const activeRunIds = () =>
+    [...states.values()].filter((state) => !TERMINAL.has(state.status)).map((state) => state.runId)
+
+  const resumeRecord = (entry: { readonly key: string }): Effect.Effect<string | undefined, Error> =>
+    Effect.gen(function* () {
+      const runId = entry.key.slice(RUN_INDEX_PREFIX.length)
+      if (states.has(runId)) return undefined
+      const events = yield* deps.readEvents(runDirOf(runId))
+      const snapshot = foldEvents(events)
+      const state = adopt(runId, events)
+      if (TERMINAL.has(snapshot.status)) {
+        // Repair the stale record so a later start does not reconsider a finished run.
+        yield* publishIndex(state, runId, snapshot.status, snapshot.updatedAt)
+        return undefined
+      }
+      // A paused run keeps its slot and waits for an explicit resume (PRD §6.5.5).
+      if (snapshot.status === "paused") return undefined
+      const node = entryNodeOf(events, entryOf)
+      if (node === undefined) {
+        yield* finishDangling(state, runId, events)
+        return undefined
+      }
+      yield* startLoop(state, runId, node)
+      return runId
+    })
+
+  return {
+    start: (input) =>
+      Effect.gen(function* () {
+        const active = activeRunIds()
+        if (active.length >= maxConcurrentRuns)
+          return yield* new ConcurrencyReached({
+            maxConcurrentRuns,
+            active,
+            message: `concurrency.runs is ${maxConcurrentRuns} and ${active.length} run(s) are already active (${active.join(", ")})`,
+          })
+        const created = yield* deps.createRun({ title: input.title })
+        const state: RunState = {
+          runId: created.runId,
+          title: input.title,
+          createdAt: created.index.createdAt,
+          control: { paused: false, cancelled: false },
+          parked: Deferred.makeUnsafe<RunStatus>(),
+          status: "running",
+        }
+        states.set(created.runId, state)
+        // Durable before the loop starts: a crash between start and the first node still leaves a
+        // record the next plugin start can resume.
+        yield* publishIndex(state, created.runId, "running", created.index.updatedAt)
+        yield* startLoop(state, created.runId, entryOf({ discoveryMode: false }))
+        return { runId: created.runId }
+      }),
+
+    resumeAll: () =>
+      Effect.gen(function* () {
+        const records = yield* hostError(deps.host.kv.scan(RUN_INDEX_PREFIX))
+        const candidates = records
+          .filter((entry) => indexStatusOf(entry.value) === "running")
+          // Deterministic order: the KV index is scanned in key order, so the bound always keeps
+          // the same runs.
+          .sort((left, right) => left.key.localeCompare(right.key))
+        const budget = Math.max(0, maxConcurrentRuns - activeRunIds().length)
+        const resumed = yield* Effect.forEach(candidates.slice(0, budget), resumeRecord)
+        return resumed.filter((runId): runId is string => runId !== undefined)
+      }),
+
+    pause: (runId) =>
+      Effect.gen(function* () {
+        const state = yield* requireActive(runId)
+        state.control.paused = true
+        yield* record(state, runId, "run.paused", { reason: "pause requested" })
+      }),
+
+    resume: (runId) =>
+      Effect.gen(function* () {
+        const state = yield* requireActive(runId)
+        // A pause in flight stops the loop after the current node; wait for that park so two loops
+        // never race for one run.
+        if (state.control.paused) yield* Deferred.await(state.parked)
+        state.control.paused = false
+        yield* record(state, runId, "run.resumed", { reason: "resume requested" })
+        const events = yield* deps.readEvents(runDirOf(runId))
+        const node = entryNodeOf(events, entryOf)
+        if (node === undefined) {
+          yield* finishDangling(state, runId, events)
+          return
+        }
+        yield* startLoop(state, runId, node)
+      }),
+
+    cancel: (runId) =>
+      Effect.gen(function* () {
+        const state = yield* requireActive(runId)
+        const events = yield* deps.readEvents(runDirOf(runId))
+        const live = liveChildSessions(events)
+        // PRD §6.5.5: interrupt every live child session, then append `run.cancelled`. The
+        // workspace is never touched.
+        yield* Effect.forEach(live, (sessionID) => hostError(deps.host.interrupt(Session.ID.make(sessionID))), {
+          discard: true,
+        })
+        state.control.cancelled = true
+        yield* record(state, runId, "run.cancelled", { interrupted: live })
+      }),
+
+    settled: (runId) =>
+      Effect.gen(function* () {
+        const state = states.get(runId)
+        if (state === undefined)
+          return yield* new UnknownRun({ runId, message: `no supervised run "${runId}" in this process` })
+        return yield* Deferred.await(state.parked)
+      }),
+  }
+}
