@@ -14,7 +14,7 @@ import { appendEvent, createRun, loadSnapshot, readEvents, rebuildSnapshot } fro
 import type { NodeDef } from "../../src/engine/graph.js"
 import type { NodeId, RouteDecision, RunView } from "../../src/engine/routers.js"
 import type { Supervisor, SupervisorDeps } from "../../src/engine/supervisor.js"
-import { makeSupervisor, runSessionIDOf } from "../../src/engine/supervisor.js"
+import { makeSupervisor, runSessionIDOf, RunNotActive, UnknownRun } from "../../src/engine/supervisor.js"
 import { nodeEndedText, nodeStartedText, routeDecidedText } from "../../src/surface/progress.js"
 import type { SessionInbox } from "@opencode/schema/session-inbox"
 import { host as makePluginContext } from "../../../core/test/plugin/host"
@@ -118,6 +118,17 @@ function nodeId(id: string): NodeId {
   return id as NodeId
 }
 
+/**
+ * The rejection a supervisor control call produced, narrowed to its tag. Control failures are the
+ * closed `UnknownRun | RunNotActive` union, so a test asserts which one and the run status it
+ * carries instead of matching on a message.
+ */
+function controlFailure(error: Error | RunNotActive | UnknownRun): { tag: string; status?: string } {
+  if (error instanceof RunNotActive) return { tag: error._tag, status: error.status }
+  if (error instanceof UnknownRun) return { tag: error._tag }
+  throw new Error(`expected a tagged supervisor failure, got ${String(error)}`)
+}
+
 function fn(id: string): NodeDef {
   return { id: nodeId(id), kind: "fn", timeoutMs: 1_000 }
 }
@@ -129,18 +140,24 @@ function openSupervisor(env: Env, options: StoreOptions): Supervisor {
 /**
  * Production-shaped node runner stub: it appends the same events the executor (P1-07) appends for
  * one attempt, so the supervisor sees a real log. `key` is absent, like a single-agent node.
+ * `beforeNode` parks a loop before it writes anything, so a test can freeze a stray loop without a
+ * clock; `onNode` parks it between the write-ahead record and the node's terminal event.
  */
 function nodeRunner(
   env: Env,
   record: { readonly order: string[] },
   hooks: {
+    readonly beforeNode?: (input: { runId: string; node: string; attempt: number }) => Effect.Effect<void, Error>
     readonly onNode?: (input: { runId: string; node: string; attempt: number }) => Effect.Effect<void, Error>
     readonly terminal?: boolean
+    /** Records `node.failed` with the executor's payload shape instead of `node.succeeded`. */
+    readonly failed?: boolean
   } = {},
 ) {
   return (input: { runId: string; node: NodeId; attempt: number }): Effect.Effect<{ terminal: boolean }, Error> =>
     Effect.gen(function* () {
       record.order.push(input.node)
+      if (hooks.beforeNode !== undefined) yield* hooks.beforeNode(input)
       const runDir = path.join(env.base, "runs", input.runId)
       const sessionID = Session.ID.make(`ses_${input.node}_${input.attempt}`)
       const messageID = SessionMessage.ID.make(`msg_${input.node}_${input.attempt}`)
@@ -168,13 +185,29 @@ function nodeRunner(
       })
       yield* env.host.prompt({ sessionID, id: messageID, text: `Run node ${input.node}.` })
       if (hooks.onNode !== undefined) yield* hooks.onNode(input)
+      const attempt = input.attempt - 1
+      if (hooks.failed === true) {
+        yield* appendEvent({
+          runDir,
+          type: "node.failed",
+          payload: {
+            runId: input.runId,
+            node: input.node,
+            attempt,
+            attempts: input.attempt,
+            outcome: "failed",
+            reason: `node ${input.node} failed its acceptance check`,
+          },
+        })
+        return { terminal: hooks.terminal ?? false }
+      }
       yield* appendEvent({
         runDir,
         type: "node.succeeded",
         payload: {
           runId: input.runId,
           node: input.node,
-          attempt: input.attempt - 1,
+          attempt,
           outcome: "succeeded",
           artifactRef: `artifacts/${input.node}/0.json`,
         },
@@ -716,6 +749,113 @@ describe("supervisor cancel (AC3)", () => {
       expect(await Bun.file(path.join(workspace, "README.md")).text()).toBe("# generated project")
       expect(await Bun.file(path.join(workspace, ".git", "HEAD")).text()).toBe("ref: refs/heads/autogit/verify-1")
       expect(await stat(path.join(env.base, "runs", runId, "events.jsonl"))).toBeDefined()
+    } finally {
+      await env.cleanup()
+    }
+  })
+})
+
+describe("supervisor run loop ownership (fix round 1)", () => {
+  test("supervisor-resume-while-running-rejects-a-second-loop", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const inFlight = gate()
+      const release = gate()
+      const supervisor = openSupervisor(env, {
+        nodes: { a: fn("a") },
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, {}),
+        runNode: nodeRunner(env, record, {
+          // Parks before the write-ahead record, so a loop a bug forks is captured without having
+          // written anything: the RED run cannot leave it writing into a deleted run dir.
+          beforeNode: (input) =>
+            input.node === "a"
+              ? Effect.gen(function* () {
+                  inFlight.release()
+                  yield* Effect.promise(() => release.promise)
+                })
+              : Effect.void,
+        }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "resume a live run" }))
+      await inFlight.promise
+      // The loop is live inside node `a`: a resume must not fork a second loop onto the same run.
+      const outcome = await Effect.runPromise(
+        supervisor.resume(runId).pipe(
+          Effect.map(() => ({ resumed: true }) as const),
+          Effect.catch((error) => Effect.succeed({ rejected: controlFailure(error) })),
+        ),
+      )
+      // Asserted while the loop is still parked before its first write, so a RED failure cannot
+      // leave a second loop writing into the run dir this test is about to remove.
+      expect(outcome).toEqual({ rejected: { tag: "AutogitSupervisor.RunNotActive", status: "running" } })
+      // A refused resume leaves exactly one loop: releasing the node lets it finish the run alone.
+      release.release()
+
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("succeeded")
+      expect(record.order).toEqual(["a"])
+      const events = await Effect.runPromise(readEvents(path.join(env.base, "runs", runId)))
+      expect(events.map((event) => event.type)).toEqual([
+        "run.created",
+        "node.started",
+        "node.succeeded",
+        "route.decided",
+        "run.succeeded",
+      ])
+      expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "succeeded" })
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-resume-attaches-to-the-in-flight-loop", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const inFlight = gate()
+      const release = gate()
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record, {
+          onNode: (input) =>
+            input.node === "a"
+              ? Effect.gen(function* () {
+                  inFlight.release()
+                  yield* Effect.promise(() => release.promise)
+                })
+              : Effect.void,
+        }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "resume a parked in-flight loop" }))
+      await inFlight.promise
+      await Effect.runPromise(supervisor.pause(runId))
+      // The loop is still finishing node `a`, so the resume has to wait for that park instead of
+      // starting a competing loop: the promise stays pending until the in-flight node is done.
+      const resumed = Effect.runPromise(supervisor.resume(runId))
+      release.release()
+      await resumed
+
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("succeeded")
+      // One loop drove the run from the park onwards: `a` finished once, then `b` ran once.
+      expect(record.order).toEqual(["a", "b"])
+      const events = await Effect.runPromise(readEvents(path.join(env.base, "runs", runId)))
+      expect(events.map((event) => event.type)).toEqual([
+        "run.created",
+        "node.started",
+        "run.paused",
+        "node.succeeded",
+        "run.resumed",
+        "route.decided",
+        "node.started",
+        "node.succeeded",
+        "route.decided",
+        "run.succeeded",
+      ])
     } finally {
       await env.cleanup()
     }

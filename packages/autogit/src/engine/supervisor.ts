@@ -68,14 +68,14 @@ export interface SupervisorDeps {
 }
 
 export interface Supervisor {
-  start(input: { title: string }): Effect.Effect<{ runId: string }, Error>
+  start(input: { title: string }): Effect.Effect<{ runId: string }, ConcurrencyReached | Error>
   /** Resumes the runs the KV index still reports as `running`, bounded by `concurrency.runs`. */
   resumeAll(): Effect.Effect<ReadonlyArray<string>, Error>
-  pause(runId: string): Effect.Effect<void, Error>
-  resume(runId: string): Effect.Effect<void, Error>
-  cancel(runId: string): Effect.Effect<void, Error>
+  pause(runId: string): Effect.Effect<void, UnknownRun | RunNotActive | Error>
+  resume(runId: string): Effect.Effect<void, UnknownRun | RunNotActive | Error>
+  cancel(runId: string): Effect.Effect<void, UnknownRun | RunNotActive | Error>
   /** Settles when the run's loop stops — parked by a pause, or terminal. */
-  settled(runId: string): Effect.Effect<RunStatus, Error>
+  settled(runId: string): Effect.Effect<RunStatus, UnknownRun | Error>
 }
 
 /**
@@ -108,6 +108,11 @@ interface RunState {
   /** Replaced whenever a loop starts; completed when that loop stops. */
   parked: Deferred.Deferred<RunStatus, never>
   status: RunStatus
+  /**
+   * True while a loop owns the run. Two loops on one run would race for the same write-ahead IDs,
+   * so a resume attaches to the loop that owns the run instead of forking a second one.
+   */
+  live: boolean
 }
 
 interface AttemptCoords {
@@ -398,6 +403,20 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       yield* step(state, runId, entry)
     })
 
+  /**
+   * Stops the run: the park fires with the status the loop reached, and the run is released only
+   * after that, so a resume joining this park never still sees the loop as live.
+   */
+  const park = (state: RunState): Effect.Effect<void> =>
+    Deferred.succeed(state.parked, state.status).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          state.live = false
+        }),
+      ),
+      Effect.asVoid,
+    )
+
   const supervise = (state: RunState, runId: string, entry: NodeId): Effect.Effect<void> =>
     runLoop(state, runId, entry).pipe(
       Effect.catch((error) =>
@@ -408,16 +427,17 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
         ),
       ),
       // Suspended so the settled status is read when the loop stops, not when it starts.
-      Effect.ensuring(Effect.suspend(() => Deferred.succeed(state.parked, state.status))),
+      Effect.ensuring(Effect.suspend(() => park(state))),
     )
 
   const startLoop = (state: RunState, runId: string, entry: NodeId): Effect.Effect<void, Error> =>
     Effect.gen(function* () {
       state.parked = Deferred.makeUnsafe<RunStatus>()
+      state.live = true
       yield* Effect.forkDetach(supervise(state, runId, entry))
     })
 
-  const adopt = (runId: string, events: readonly RunEvent[]): RunState => {
+  const adopt = (runId: string, events: readonly RunEvent[], status: RunStatus): RunState => {
     const created = events.find((event) => event.type === "run.created")
     return {
       runId,
@@ -425,7 +445,8 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       createdAt: created === undefined ? "" : DateTime.formatIso(created.at),
       control: { paused: false, cancelled: false },
       parked: Deferred.makeUnsafe<RunStatus>(),
-      status: "running",
+      status,
+      live: false,
     }
   }
 
@@ -498,13 +519,16 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       if (states.has(runId)) return undefined
       const events = yield* deps.readEvents(runDirOf(runId))
       const snapshot = foldEvents(events)
-      const state = adopt(runId, events)
-      states.set(runId, state)
+      // The status is the fold of the log, never the record's claim: a run whose log is already
+      // ended is dropped instead of adopted, so it cannot hold a concurrency slot (a hardcoded
+      // `running` here bricks every later start when `concurrency.runs` is 1).
+      const state = adopt(runId, events, snapshot.status)
       if (TERMINAL.has(snapshot.status)) {
         // Repair the stale record so a later start does not reconsider a finished run.
         yield* publishIndex(state, runId, snapshot.status, snapshot.updatedAt)
         return undefined
       }
+      states.set(runId, state)
       // A paused run keeps its slot and waits for an explicit resume (PRD §6.5.5).
       if (snapshot.status === "paused") return undefined
       const entry = yield* resumeEntryOf(state, runId, events)
@@ -531,6 +555,7 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
           control: { paused: false, cancelled: false },
           parked: Deferred.makeUnsafe<RunStatus>(),
           status: "running",
+          live: false,
         }
         states.set(created.runId, state)
         // Durable before the loop starts: a crash between start and the first node still leaves a
@@ -563,9 +588,18 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
     resume: (runId) =>
       Effect.gen(function* () {
         const state = yield* requireActive(runId)
-        // A pause in flight stops the loop after the current node; wait for that park so two loops
-        // never race for one run.
-        if (state.control.paused) yield* Deferred.await(state.parked)
+        // One loop owns a run (PRD §6.5.5), so a resume attaches to that loop instead of forking a
+        // second one: a pause in flight still holds the run and is joined at its park, while a loop
+        // that is simply still running has nothing to resume.
+        if (state.live) {
+          if (!state.control.paused)
+            return yield* new RunNotActive({
+              runId,
+              status: state.status,
+              message: `run ${runId} is still running; a resume only continues a parked run`,
+            })
+          yield* Deferred.await(state.parked)
+        }
         state.control.paused = false
         yield* record(state, runId, "run.resumed", { reason: "resume requested" })
         const events = yield* deps.readEvents(runDirOf(runId))
