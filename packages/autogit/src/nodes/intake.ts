@@ -67,14 +67,12 @@ function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
 }
 
-/** The paper an input points at, or `undefined` when it points at no paper. */
-function arxivRefOf(input: RawInput): { readonly arxivId: string; readonly version?: string } | undefined {
-  const explicit = input.arxivId !== undefined ? ARXIV_ALONE.exec(input.arxivId) : null
-  const match = explicit ?? ARXIV_IN_TEXT.exec(input.text)
-  const arxivId = match?.[1]
-  if (arxivId === undefined) return undefined
-  const version = match?.[2]
-  return version === undefined ? { arxivId } : { arxivId, version }
+/** The arXiv id an input points at, or `undefined` when it points at no paper. */
+function arxivRefOf(input: RawInput): string | undefined {
+  // An explicit id is taken as given (bare id, `arXiv:` prefix or an abs/pdf URL); otherwise the id
+  // is looked for in the text, the way `autogit run --arxiv 2106.09685` arrives.
+  if (input.arxivId !== undefined) return ARXIV_ALONE.exec(input.arxivId)?.[1]
+  return ARXIV_IN_TEXT.exec(input.text)?.[1]
 }
 
 /** Hermetic git: no ambient config, a fixed author, and signing off so a commit needs no key. */
@@ -153,20 +151,20 @@ const readPaperFixture = (input: {
     if (fixturesDir === undefined)
       return yield* Effect.fail(
         new Error(
-          `intake: paper mode needs arXiv metadata for "${input.arxivId}" and no fixture directory was provided; pass fixturesDir until P2-01 wires arxiv_fetch`,
+          `paper mode needs arXiv metadata for "${input.arxivId}" and no fixture directory was provided; pass fixturesDir until P2-01 wires arxiv_fetch`,
         ),
       )
     const file = Bun.file(path.join(fixturesDir, `arxiv-${input.arxivId}.json`))
     if (!(yield* Effect.promise(() => file.exists())))
       return yield* Effect.fail(
         new Error(
-          `intake: no recorded arXiv metadata for "${input.arxivId}" in ${fixturesDir}; record it as arxiv-${input.arxivId}.json, or wire arxiv_fetch (P2-01)`,
+          `no recorded arXiv metadata for "${input.arxivId}" in ${fixturesDir}; record it as arxiv-${input.arxivId}.json, or wire arxiv_fetch (P2-01)`,
         ),
       )
     return yield* Effect.tryPromise({
       try: () => file.json(),
       catch: (cause: unknown) =>
-        new Error(`intake: ${path.join(fixturesDir, `arxiv-${input.arxivId}.json`)} is not readable JSON: ${messageOf(cause)}`),
+        new Error(`${path.join(fixturesDir, `arxiv-${input.arxivId}.json`)} is not readable JSON: ${messageOf(cause)}`),
     })
   })
 
@@ -175,7 +173,7 @@ function decodeBrief(value: unknown): Effect.Effect<RunBrief, Error> {
   return Effect.try({
     try: () => Schema.decodeUnknownSync(RunBrief)(value),
     catch: (cause: unknown) =>
-      new Error(`intake: the classified input is not a RunBrief: ${messageOf(cause)}`),
+      new Error(`the classified input is not a RunBrief: ${messageOf(cause)}`),
   })
 }
 
@@ -205,17 +203,17 @@ export function runIntake(input: {
   return Effect.gen(function* () {
     if (input.rawInput.text.trim() === "")
       return yield* new IntakeError({
-        message: "intake: the run input text is empty; describe the idea, the topic, or the paper to reproduce",
+        message: "the run input text is empty; describe the idea, the topic, or the paper to reproduce",
       })
     const arxivRef = arxivRefOf(input.rawInput)
     const mode = arxivRef === undefined ? input.rawInput.mode : "paper"
     if (mode === "paper" && arxivRef === undefined)
       return yield* new IntakeError({
-        message: `intake: paper mode needs an arXiv id or URL, got "${input.rawInput.text}"`,
+        message: `paper mode needs an arXiv id or URL, got "${input.rawInput.text}"`,
       })
     const text = ARXIV_ALONE.test(input.rawInput.text.trim()) ? PAPER_FRAMING : input.rawInput.text.trim()
     const paper =
-      arxivRef === undefined ? undefined : yield* readPaperFixture({ fixturesDir: input.fixturesDir, arxivId: arxivRef.arxivId })
+      arxivRef === undefined ? undefined : yield* readPaperFixture({ fixturesDir: input.fixturesDir, arxivId: arxivRef })
     const brief = yield* decodeBrief({
       mode,
       text,

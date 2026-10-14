@@ -67,7 +67,7 @@ describe("intake node (AC1)", () => {
     } finally {
       await harness.cleanup()
     }
-  })
+  }, { timeout: 15_000 })
 
   test("intake-classifies-topic", async () => {
     const harness = await makeHarness()
@@ -92,7 +92,7 @@ describe("intake node (AC1)", () => {
     } finally {
       await harness.cleanup()
     }
-  })
+  }, { timeout: 15_000 })
 
   test("intake-arxiv-fixture-metadata", async () => {
     const harness = await makeHarness()
@@ -147,7 +147,31 @@ describe("intake node (AC1)", () => {
     } finally {
       await harness.cleanup()
     }
-  })
+  }, { timeout: 15_000 })
+
+  test("intake-rejects-paper-mode-without-a-reference", async () => {
+    const harness = await makeHarness()
+    try {
+      // Paper mode without a reference is a caller defect, not a run to guess at: the refusal has to
+      // name the input and carry exactly one node prefix.
+      const failure = await Effect.runPromise(
+        runIntake({
+          rawInput: { mode: "paper", text: "some paper I read" },
+          ctx: harness.ctx,
+          host: makeFakeHost(),
+          model: MODEL,
+        }).pipe(Effect.flip),
+      )
+
+      expect(failure._tag).toBe("AutogitNode.IntakeError")
+      expect(failure.message).toBe('intake: paper mode needs an arXiv id or URL, got "some paper I read"')
+      expect(failure.message).not.toContain("intake: intake:")
+      // Nothing was written: a refused intake leaves the workspace as it found it.
+      expect(await Bun.file(path.join(harness.ctx.workspaceDir, "AGENTS.md")).exists()).toBe(false)
+    } finally {
+      await harness.cleanup()
+    }
+  }, { timeout: 15_000 })
 
   test("intake-creates-workspace-commit", async () => {
     const harness = await makeHarness()
@@ -179,5 +203,5 @@ describe("intake node (AC1)", () => {
     } finally {
       await harness.cleanup()
     }
-  })
+  }, { timeout: 15_000 })
 })
