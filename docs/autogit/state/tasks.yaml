@@ -237,7 +237,7 @@ tasks:
   - id: P1-06
     title: Submit tools generator with semantic checks
     phase: P1
-    status: review
+    status: done
     owner: autogit-lead
     branch: p1-06-submit
     pr: "https://github.com/Parswanadh/autogit-v2/pull/16"
@@ -250,7 +250,10 @@ tasks:
   - id: P1-07
     title: Executor — agent-node protocol, fanout, timeouts, nudges, model fallback
     phase: P1
-    status: todo
+    status: done
+    owner: autogit-lead
+    branch: p1-07-executor
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/17"
     agent: claude
     depends_on: [P1-02, P1-04, P1-05, P1-06]
     paths: ["packages/autogit/src/engine/executor.ts", "packages/autogit/src/policy/**", "packages/autogit/test/engine/executor*.test.ts"]
@@ -273,7 +276,9 @@ tasks:
   - id: P1-09
     title: Engine supervisor — start, resume-on-start, pause, cancel, progress messages
     phase: P1
-    status: todo
+    status: in_progress
+    owner: autogit-lead
+    branch: p1-09-supervisor
     agent: claude
     depends_on: [P1-07, P1-08]
     paths: ["packages/autogit/src/engine/supervisor.ts", "packages/autogit/src/engine/graph.ts", "packages/autogit/src/surface/progress.ts", "packages/autogit/test/engine/supervisor*.test.ts"]
@@ -293,7 +298,10 @@ tasks:
   - id: P1-10.1
     title: "Nodes intake + package (fn, local)"
     phase: P1
-    status: todo
+    status: review
+    owner: autogit-lead
+    branch: p1-10-1-nodes
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/19"
     agent: opencode
     depends_on: [P1-09]
     paths: ["packages/autogit/src/nodes/intake.ts", "packages/autogit/src/nodes/package.ts", "packages/autogit/test/nodes/intake*", "packages/autogit/test/nodes/package*"]
@@ -323,7 +331,10 @@ tasks:
   - id: P1-11.1
     title: "Surfaces plugin side — commands, RPC definition, status tool, agent"
     phase: P1
-    status: todo
+    status: review
+    owner: autogit-lead
+    branch: p1-11-1-surfaces
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/20"
     agent: any
     depends_on: [P1-09]
     paths: ["packages/autogit/src/surface/commands.ts", "packages/autogit/src/surface/rpc.ts", "packages/autogit/src/surface/rpc-definition.ts", "packages/autogit/src/agents/autogit.md", "packages/autogit/src/tools/autogit-status.ts"]
@@ -353,7 +364,10 @@ tasks:
   - id: P1-13
     title: Agent definitions lint
     phase: P1
-    status: todo
+    status: done
+    owner: autogit-lead
+    branch: p1-13-lint
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/21"
     agent: agy
     depends_on: [P1-06]
     paths: ["packages/autogit/test/agents/lint.test.ts"]
