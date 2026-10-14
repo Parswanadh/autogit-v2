@@ -93,8 +93,11 @@ const RUN_INDEX_PREFIX = "run/"
  * never reach a terminal status would spin forever. Revisits are legal (review/fix cycles,
  * consensus rounds, evaluation rounds), so the bound scales with the table and stays an order of
  * magnitude above the PRD §7.3 visit caps: a real run finishes in a handful of visits per node.
+ *
+ * This is a backstop on the total number of steps a run may take — `nodes × this` — not a cap on
+ * any single node: per-node limits belong to the routers (P1-08).
  */
-const STEP_VISITS_PER_NODE = 8
+const STEP_VISITS_TOTAL_BACKSTOP = 8
 
 const TERMINAL: ReadonlySet<RunStatus> = new Set<RunStatus>([
   "succeeded",
@@ -308,7 +311,8 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
   const nodes = deps.nodes ?? NODES
   const entryOf = deps.startNode ?? startNode
   const maxConcurrentRuns = deps.maxConcurrentRuns ?? 1
-  const maxSteps = Object.keys(nodes).length * STEP_VISITS_PER_NODE
+  // Whole-run backstop, never a per-node cap: the routing cycle caps (P1-08) own per-node limits.
+  const maxSteps = Object.keys(nodes).length * STEP_VISITS_TOTAL_BACKSTOP
   const states = new Map<string, RunState>()
 
   const runDirOf = (runId: string) => deps.runDirOf(runId)
@@ -438,16 +442,16 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
     })
 
   /**
-   * Stops the run: the park fires, and the run is released only after that, so a resume joining
-   * this park never still sees the loop as live.
+   * Stops the run: the park fires and the run is released. Ownership is released *before* the
+   * park fires, because a waiter resumes inside `Deferred.succeed` — releasing afterwards would
+   * clear the claim the resuming resume makes — so a resume joining this park never sees the loop
+   * as live.
    */
   const park = (state: RunState): Effect.Effect<void> =>
-    Deferred.succeed(state.parked, undefined).pipe(
-      Effect.tap(() =>
-        Effect.sync(() => {
-          state.live = false
-        }),
-      ),
+    Effect.sync(() => {
+      state.live = false
+    }).pipe(
+      Effect.andThen(Deferred.succeed(state.parked, undefined)),
       Effect.asVoid,
     )
 
@@ -563,10 +567,21 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
         return undefined
       }
       states.set(runId, state)
-      // A paused run keeps its slot and waits for an explicit resume (PRD §6.5.5).
-      if (snapshot.status === "paused") return undefined
+      // A paused run keeps its slot and waits for an explicit resume (PRD §6.5.5). No loop parks
+      // on its behalf — this process never started one — so the park is completed here: `settled`
+      // joins the park, and an adopted run has to report its durable status instead of leaving the
+      // caller waiting on a deferred that nothing will ever fire.
+      if (snapshot.status === "paused") {
+        yield* park(state)
+        return undefined
+      }
       const entry = yield* resumeEntryOf(state, runId, events)
-      if (entry === undefined) return undefined
+      // The resume completed the run durably (a crash between the last route decision and the run
+      // event), so it starts no loop either: same release, same reason.
+      if (entry === undefined) {
+        yield* park(state)
+        return undefined
+      }
       yield* startLoop(state, runId, entry.node)
       return runId
     })
@@ -630,15 +645,33 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
             return yield* new RunNotActive({
               runId,
               status: state.status,
-              message: `run ${runId} is still running; a resume only continues a parked run`,
+              message: `run ${runId} already has a live loop; a resume only continues a parked run`,
             })
           yield* Deferred.await(state.parked)
+          // The park releases every waiter at once, so ownership is re-checked once it fires: the
+          // resume that woke first is already continuing the run.
+          if (state.live)
+            return yield* new RunNotActive({
+              runId,
+              status: state.status,
+              message: `run ${runId} is already being continued by another resume`,
+            })
         }
+        // Ownership is claimed synchronously — before the first durable record, so before the first
+        // point where a concurrent resume could still see the run as unowned — and the loop's park
+        // releases it. Two resumes that each recorded first would fork two loops onto one run and
+        // race for the same write-ahead IDs.
+        state.live = true
         state.control.paused = false
         yield* record(state, runId, "run.resumed", { reason: "resume requested" })
         const events = yield* deps.readEvents(runDirOf(runId))
         const entry = yield* resumeEntryOf(state, runId, events)
-        if (entry === undefined) return
+        // Nothing left to run: release the claim instead of leaving the run owned by a loop that
+        // never started, and let the park report the status the entry recorded.
+        if (entry === undefined) {
+          yield* park(state)
+          return
+        }
         yield* startLoop(state, runId, entry.node)
       }),
 

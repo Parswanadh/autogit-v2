@@ -1005,6 +1005,7 @@ describe("supervisor concurrent resume ownership (fix round 2)", () => {
       const record = { order: [] as string[] }
       const inFlight = gate()
       const release = gate()
+      const atNode = gate()
       const parkedNode = gate()
       const supervisor = openSupervisor(env, {
         nodes: TWO_NODES,
@@ -1018,9 +1019,15 @@ describe("supervisor concurrent resume ownership (fix round 2)", () => {
                   yield* Effect.promise(() => release.promise)
                 })
               : Effect.void,
-          // Parks the next node before it writes anything, so a loop a bug forks is frozen
-          // without a clock and cannot write into the run dir this test is about to remove.
-          beforeNode: (input) => (input.node === "b" ? Effect.promise(() => parkedNode.promise) : Effect.void),
+          // Node `b` announces itself before it writes anything and parks there, so a loop a bug
+          // forks is frozen without a clock and cannot write into the run dir this test removes.
+          beforeNode: (input) =>
+            input.node === "b"
+              ? Effect.gen(function* () {
+                  atNode.release()
+                  yield* Effect.promise(() => parkedNode.promise)
+                })
+              : Effect.void,
         }),
       })
 
@@ -1037,8 +1044,9 @@ describe("supervisor concurrent resume ownership (fix round 2)", () => {
       const outcomes = await pending
       assertOneResumeWon(outcomes)
 
-      // The one owning loop is parked at node `b`: it is the only node scheduled after `a`, the
-      // route out of `a` was recorded once, and the run is alive.
+      // The one owning loop reaches node `b` and parks there: it is the only node scheduled after
+      // `a`, the route out of `a` was recorded once, and the run is alive.
+      await atNode.promise
       expect(record.order).toEqual(["a", "b"])
       expect(await typesOf(env, runId)).toEqual([
         "run.created",
@@ -1077,6 +1085,7 @@ describe("supervisor concurrent resume ownership (fix round 2)", () => {
       const record = { order: [] as string[] }
       const inFlight = gate()
       const release = gate()
+      const atNode = gate()
       const parkedNode = gate()
       const supervisor = openSupervisor(env, {
         nodes: TWO_NODES,
@@ -1090,7 +1099,13 @@ describe("supervisor concurrent resume ownership (fix round 2)", () => {
                   yield* Effect.promise(() => release.promise)
                 })
               : Effect.void,
-          beforeNode: (input) => (input.node === "b" ? Effect.promise(() => parkedNode.promise) : Effect.void),
+          beforeNode: (input) =>
+            input.node === "b"
+              ? Effect.gen(function* () {
+                  atNode.release()
+                  yield* Effect.promise(() => parkedNode.promise)
+                })
+              : Effect.void,
         }),
       })
 
@@ -1107,6 +1122,7 @@ describe("supervisor concurrent resume ownership (fix round 2)", () => {
       )
       assertOneResumeWon(outcomes)
 
+      await atNode.promise
       expect(record.order).toEqual(["a", "b"])
       expect(await typesOf(env, runId)).toEqual([
         "run.created",
