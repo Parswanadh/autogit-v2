@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { Effect } from "effect"
@@ -139,6 +139,8 @@ function nodeRunner(
     Effect.gen(function* () {
       record.order.push(input.node)
       const runDir = path.join(env.base, "runs", input.runId)
+      const sessionID = Session.ID.make(`ses_${input.node}_${input.attempt}`)
+      const messageID = SessionMessage.ID.make(`msg_${input.node}_${input.attempt}`)
       yield* appendEvent({
         runDir,
         type: "node.started",
@@ -146,12 +148,22 @@ function nodeRunner(
           runId: input.runId,
           node: input.node,
           attempt: input.attempt - 1,
-          sessionID: `ses_${input.node}_${input.attempt}`,
-          messageID: `msg_${input.node}_${input.attempt}`,
+          sessionID,
+          messageID,
           agent: "build",
           model: "prov/model-a",
         },
       })
+      // The executor creates the child session and prompts it after the write-ahead record, so the
+      // run's child sessions are real sessions the host can interrupt.
+      yield* env.host.createSession({
+        id: sessionID,
+        agent: "build",
+        model: MODEL,
+        title: `autogit ${input.node} attempt ${input.attempt}`,
+        metadata: { autogit: { runId: input.runId, node: input.node, attempt: input.attempt - 1 } },
+      })
+      yield* env.host.prompt({ sessionID, id: messageID, text: `Run node ${input.node}.` })
       if (hooks.onNode !== undefined) yield* hooks.onNode(input)
       yield* appendEvent({
         runDir,
@@ -165,7 +177,7 @@ function nodeRunner(
         },
       })
       return { terminal: hooks.terminal ?? false }
-    })
+    }).pipe(Effect.mapError((cause) => new Error(String(cause))))
 }
 
 function linearRoute(view: RunView, edges: Record<string, string>): RouteDecision {
@@ -274,8 +286,8 @@ describe("supervisor end to end (AC6)", () => {
       expect(await Effect.runPromise(loadSnapshot(runDir))).toEqual(foldEvents(events))
       expect(foldEvents(events).status).toBe("succeeded")
       expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "succeeded", runDir })
-      // The run session was created once, with the derived ID.
-      expect(env.created).toEqual([runSessionIDOf(runId)])
+      // The run session was created once with the derived ID, and each node opened one child.
+      expect(env.created).toEqual([runSessionIDOf(runId), "ses_intake_1", "ses_package_1"])
     } finally {
       await env.cleanup()
     }
@@ -608,6 +620,99 @@ describe("supervisor pause (AC4)", () => {
         "run.succeeded",
       ])
       expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "succeeded" })
+    } finally {
+      await env.cleanup()
+    }
+  })
+})
+
+describe("supervisor cancel (AC3)", () => {
+  test("supervisor-cancel-interrupts-children", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const inFlight = gate()
+      const release = gate()
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record, {
+          onNode: (input) =>
+            input.node === "a"
+              ? Effect.gen(function* () {
+                  inFlight.release()
+                  yield* Effect.promise(() => release.promise)
+                })
+              : Effect.void,
+        }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "cancel" }))
+      await inFlight.promise
+      // The child session of the in-flight node is live: it is what `cancel` interrupts.
+      await Effect.runPromise(supervisor.cancel(runId))
+      expect(env.interrupted).toEqual(["ses_a_1"])
+
+      release.release()
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("cancelled")
+
+      // The in-flight node still ran to its terminal event, and no further node was scheduled.
+      expect(record.order).toEqual(["a"])
+      expect(await typesOf(env, runId)).toEqual([
+        "run.created",
+        "node.started",
+        "run.cancelled",
+        "node.succeeded",
+      ])
+      expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "cancelled" })
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-cancel-appends-event-leaves-workspace", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const inFlight = gate()
+      const release = gate()
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        runNode: nodeRunner(env, record, {
+          onNode: (input) =>
+            input.node === "a"
+              ? Effect.gen(function* () {
+                  inFlight.release()
+                  yield* Effect.promise(() => release.promise)
+                })
+              : Effect.void,
+        }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "cancel keeps the workspace" }))
+      await inFlight.promise
+      // The workspace is untouched by the run dir: it holds the generated project and its commits.
+      const workspace = path.join(env.base, "runs", runId, "workspace")
+      await mkdir(path.join(workspace, ".git"), { recursive: true })
+      await writeFile(path.join(workspace, "README.md"), "# generated project")
+      await writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/autogit/verify-1")
+
+      await Effect.runPromise(supervisor.cancel(runId))
+      release.release()
+      await Effect.runPromise(supervisor.settled(runId))
+
+      const cancelled = (await Effect.runPromise(readEvents(path.join(env.base, "runs", runId)))).filter(
+        (event) => event.type === "run.cancelled",
+      )
+      expect(cancelled).toHaveLength(1)
+      expect(cancelled[0]?.payload.interrupted).toEqual(["ses_a_1"])
+      // Every prior artefact of the run survives a cancellation.
+      expect(await Bun.file(path.join(workspace, "README.md")).text()).toBe("# generated project")
+      expect(await Bun.file(path.join(workspace, ".git", "HEAD")).text()).toBe("ref: refs/heads/autogit/verify-1")
+      expect(await stat(path.join(env.base, "runs", runId, "events.jsonl"))).toBeDefined()
     } finally {
       await env.cleanup()
     }
