@@ -1185,4 +1185,81 @@ describe("supervisor progress (AC5)", () => {
       await env.cleanup()
     }
   })
+
+  test("supervisor-progress-posts-through-the-ctx-host", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      // The production host adapter over a real plugin ctx, so the supervisor's own progress posts
+      // are observed at the v2 boundary rather than only at the AutogitHost seam.
+      const synthetic: Array<{ sessionID: string; text: string; resume: boolean | undefined }> = []
+      const ctx = makePluginContext({
+        session: {
+          create: (input) => {
+            if (input === undefined || input.id === undefined || input.model === undefined || input.title === undefined)
+              return Effect.die(new Error("the supervisor creates run sessions with an id, model and title"))
+            return env.inner.createSession({
+              id: input.id,
+              agent: String(input.agent),
+              model: input.model,
+              title: input.title,
+              metadata: input.metadata ?? {},
+            })
+          },
+          synthetic: (input) =>
+            Effect.gen(function* () {
+              synthetic.push({ sessionID: input.sessionID, text: input.text, resume: input.resume })
+              yield* env.inner.postProgress(input.sessionID, input.text)
+              return undefined as unknown as SessionInbox.Synthetic
+            }),
+        },
+        // The run index is not what this test is about; the supervisor still publishes one.
+        storage: {
+          get: () => Effect.succeed(undefined),
+          set: () => Effect.void,
+          remove: () => Effect.void,
+          scan: () => Effect.succeed({ entries: [] }),
+        },
+      })
+      const host = makeCtxHost(ctx)
+      const supervisor = makeSupervisor({
+        ...deps(env, {
+          nodes: { a: fn("a") },
+          startNode: () => nodeId("a"),
+          route: (view) => linearRoute(view, {}),
+          runNode: nodeRunner(env, record),
+        }),
+        host,
+        createRunSession: (input) =>
+          host.createSession({
+            id: input.runSessionID,
+            agent: "autogit",
+            model: MODEL,
+            title: `AutoGIT: ${input.title}`,
+            metadata: { autogit: { runId: input.runId, runSessionID: input.runSessionID } },
+          }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "progress through ctx" }))
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("succeeded")
+      const runSessionID = runSessionIDOf(runId)
+
+      // Every post the supervisor made left through `session.synthetic` with `resume: false`, so
+      // none of them resumed the run session.
+      const expected = [
+        nodeStartedText({ runId, node: nodeId("a"), attempt: 1 }),
+        nodeEndedText({ runId, node: nodeId("a"), outcome: "succeeded", attempt: 1 }),
+        routeDecidedText({ from: "a", to: "terminal", reason: "a: no edge in the test graph" }),
+      ]
+      expect(synthetic).toEqual(expected.map((text) => ({ sessionID: runSessionID, text, resume: false })))
+      // The run session holds synthetic messages only: no progress post ever woke it.
+      expect(fakeInbox(env.inner, runSessionID).map((message) => message.type)).toEqual([
+        "synthetic",
+        "synthetic",
+        "synthetic",
+      ])
+    } finally {
+      await env.cleanup()
+    }
+  })
 })
