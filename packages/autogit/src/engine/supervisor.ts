@@ -88,6 +88,14 @@ export function runSessionIDOf(runId: string): SessionID {
 
 const RUN_INDEX_PREFIX = "run/"
 
+/**
+ * The loop is recursive — one `step` per route decision — so it needs a bound: a table whose edges
+ * never reach a terminal status would spin forever. Revisits are legal (review/fix cycles,
+ * consensus rounds, evaluation rounds), so the bound scales with the table and stays an order of
+ * magnitude above the PRD §7.3 visit caps: a real run finishes in a handful of visits per node.
+ */
+const STEP_VISITS_PER_NODE = 8
+
 const TERMINAL: ReadonlySet<RunStatus> = new Set<RunStatus>([
   "succeeded",
   "needs_attention",
@@ -294,6 +302,7 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
   const nodes = deps.nodes ?? NODES
   const entryOf = deps.startNode ?? startNode
   const maxConcurrentRuns = deps.maxConcurrentRuns ?? 1
+  const maxSteps = Object.keys(nodes).length * STEP_VISITS_PER_NODE
   const states = new Map<string, RunState>()
 
   const runDirOf = (runId: string) => deps.runDirOf(runId)
@@ -357,11 +366,19 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
   const openRunSession = (state: RunState, runId: string) =>
     hostError(deps.createRunSession({ runId, title: state.title, runSessionID: runSessionIDOf(runId) }))
 
-  const step = (state: RunState, runId: string, node: NodeId): Effect.Effect<void, Error> =>
+  const step = (state: RunState, runId: string, node: NodeId, depth: number): Effect.Effect<void, Error> =>
     Effect.gen(function* () {
       // Pause and cancel are honoured between nodes: the in-flight node always runs to its
       // terminal event, and a cancelled run never schedules another node.
       if (state.control.cancelled || state.control.paused) return
+      if (depth >= maxSteps) {
+        // The loop is recursive, so the bound is what stops a table that never terminates.
+        yield* record(state, runId, "run.failed", {
+          node,
+          reason: `the run reached the ${maxSteps}-step ceiling at node "${node}"; the routing table never reached a terminal status`,
+        })
+        return
+      }
       const def = nodes[node]
       if (def === undefined) {
         yield* record(state, runId, "run.failed", {
@@ -372,12 +389,15 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
       }
       const before = yield* deps.readEvents(runDirOf(runId))
       // The attempt index comes from the durable log, so a resume re-enters the same write-ahead
-      // IDs instead of bumping them (PRD §6.5.5).
+      // IDs instead of bumping them (PRD §6.5.5). The executor owns those IDs: it derives them from
+      // the attempt number this loop passes, so the supervisor only chooses the index.
       const attempt = nextAttemptOf(before, node)
       yield* postProgress(runId, nodeStartedText({ runId, node, attempt, model: modelOf(before, node) }))
       const result = yield* deps.runNode({ runId, node, attempt })
       if (state.control.cancelled) return
       const after = yield* deps.readEvents(runDirOf(runId))
+      // `unknown` is the fail-closed default: an outcome the log cannot answer must not be reported
+      // as a success, so a run ends as failed (or needs_attention) rather than published.
       const outcome = foldEvents(after).nodes[node]?.lastOutcome ?? "unknown"
       yield* postProgress(runId, nodeEndedText({ runId, node, outcome, attempt }))
       if (result.terminal) {
@@ -394,13 +414,13 @@ export function makeSupervisor(deps: SupervisorDeps): Supervisor {
         yield* recordTerminal(state, runId, node, outcome, decision)
         return
       }
-      return yield* step(state, runId, decision.to)
+      return yield* step(state, runId, decision.to, depth + 1)
     })
 
   const runLoop = (state: RunState, runId: string, entry: NodeId): Effect.Effect<void, Error> =>
     Effect.gen(function* () {
       yield* openRunSession(state, runId)
-      yield* step(state, runId, entry)
+      yield* step(state, runId, entry, 0)
     })
 
   /**

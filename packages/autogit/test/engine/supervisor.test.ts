@@ -14,7 +14,7 @@ import { appendEvent, createRun, loadSnapshot, readEvents, rebuildSnapshot } fro
 import type { NodeDef } from "../../src/engine/graph.js"
 import type { NodeId, RouteDecision, RunView } from "../../src/engine/routers.js"
 import type { Supervisor, SupervisorDeps } from "../../src/engine/supervisor.js"
-import { makeSupervisor, runSessionIDOf, RunNotActive, UnknownRun } from "../../src/engine/supervisor.js"
+import { ConcurrencyReached, makeSupervisor, RunNotActive, UnknownRun, runSessionIDOf } from "../../src/engine/supervisor.js"
 import { nodeEndedText, nodeStartedText, routeDecidedText } from "../../src/surface/progress.js"
 import type { SessionInbox } from "@opencode/schema/session-inbox"
 import { host as makePluginContext } from "../../../core/test/plugin/host"
@@ -905,6 +905,118 @@ describe("supervisor run loop ownership (fix round 1)", () => {
         "route.decided",
         "run.succeeded",
       ])
+    } finally {
+      await env.cleanup()
+    }
+  })
+})
+
+describe("supervisor guards (fix round 1)", () => {
+  test("supervisor-start-rejects-a-second-run-when-concurrency-runs-is-reached", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const inFlight = gate()
+      const release = gate()
+      const supervisor = openSupervisor(env, {
+        nodes: { a: fn("a") },
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, {}),
+        runNode: nodeRunner(env, record, {
+          beforeNode: (input) =>
+            input.node === "a"
+              ? Effect.gen(function* () {
+                  inFlight.release()
+                  yield* Effect.promise(() => release.promise)
+                })
+              : Effect.void,
+        }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "first" }))
+      await inFlight.promise
+      // `concurrency.runs` is 1 and the first run owns the slot: a second start is refused.
+      const second = await Effect.runPromise(
+        supervisor.start({ title: "second" }).pipe(Effect.catch((error) => Effect.succeed({ rejected: error }))),
+      )
+      if (!("rejected" in second)) throw new Error("expected the second start to be refused")
+      expect(second.rejected).toBeInstanceOf(ConcurrencyReached)
+      if (!(second.rejected instanceof ConcurrencyReached)) throw new Error("expected ConcurrencyReached")
+      expect(second.rejected).toMatchObject({ maxConcurrentRuns: 1, active: [runId] })
+      // The refused start left nothing behind: no second run dir, no event on the first run.
+      expect(await typesOf(env, runId)).toEqual(["run.created"])
+      expect(env.created).toEqual([runSessionIDOf(runId)])
+
+      release.release()
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("succeeded")
+      // The slot is released with the run, so the engine keeps working afterwards.
+      const next = await Effect.runPromise(supervisor.start({ title: "third" }))
+      expect(await Effect.runPromise(supervisor.settled(next.runId))).toBe("succeeded")
+      expect(record.order).toEqual(["a", "a"])
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-node-failure-fails-the-run", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      const supervisor = openSupervisor(env, {
+        nodes: TWO_NODES,
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "b" }),
+        // The node burned its attempt and ends the run, like a node the executor gives up on.
+        runNode: nodeRunner(env, record, { failed: true, terminal: true }),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "node failure" }))
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("failed")
+
+      // The failure is durable with the executor's payload, and the loop stops scheduling.
+      expect(record.order).toEqual(["a"])
+      expect(await typesOf(env, runId)).toEqual(["run.created", "node.started", "node.failed", "run.failed"])
+      const events = await Effect.runPromise(readEvents(path.join(env.base, "runs", runId)))
+      expect(events.find((event) => event.type === "node.failed")?.payload).toEqual({
+        runId,
+        node: "a",
+        attempt: 0,
+        attempts: 1,
+        outcome: "failed",
+        reason: "node a failed its acceptance check",
+      })
+      // The failed node has no live child session, so a cancel has nothing to interrupt.
+      expect(env.interrupted).toEqual([])
+      expect(await Effect.runPromise(env.host.kv.get(`run/${runId}`))).toMatchObject({ status: "failed" })
+    } finally {
+      await env.cleanup()
+    }
+  })
+
+  test("supervisor-cyclic-route-stops-at-the-step-ceiling", async () => {
+    const env = await makeEnv()
+    try {
+      const record = { order: [] as string[] }
+      // A table whose only edge points back at itself: the loop has to stop, not spin.
+      const supervisor = openSupervisor(env, {
+        nodes: { a: fn("a") },
+        startNode: () => nodeId("a"),
+        route: (view) => linearRoute(view, { a: "a" }),
+        runNode: nodeRunner(env, record),
+      })
+
+      const { runId } = await Effect.runPromise(supervisor.start({ title: "cyclic" }))
+      expect(await Effect.runPromise(supervisor.settled(runId))).toBe("failed")
+
+      // The run fails with an actionable reason instead of looping forever, and every step it took
+      // is in the log.
+      const events = await Effect.runPromise(readEvents(path.join(env.base, "runs", runId)))
+      const failed = events.at(-1)
+      expect(failed?.type).toBe("run.failed")
+      expect(failed?.payload.node).toBe("a")
+      expect(String(failed?.payload.reason)).toContain("ceiling")
+      expect(record.order.length).toBe(8)
+      expect(events.filter((event) => event.type === "node.started")).toHaveLength(record.order.length)
     } finally {
       await env.cleanup()
     }
