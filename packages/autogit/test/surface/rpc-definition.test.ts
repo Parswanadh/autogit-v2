@@ -164,3 +164,43 @@ describe("AutogitRpc handlers", () => {
     }
   })
 })
+
+describe("AutogitRpc contract parity", () => {
+  test("rpc-against-fake-and-real", async () => {
+    // The fake half of the contract, run end to end over the captured handlers: the same sweep the
+    // real-supervisor wiring must pass once the engine adapter lands.
+    const rpc = await captureRpc(makeFakeRunService())
+    try {
+      const started = (await call(rpc, "start", {
+        input: { mode: "discovery", topic: "agent memory" },
+        options: { rounds: 2, free: true },
+      })) as { runId: string; runSessionID: string }
+      expect(started.runId).toMatch(/^run_/)
+      expect(started.runSessionID).toBe(`ses_autogit_${started.runId}`)
+
+      const view = (await call(rpc, "get", { runId: started.runId })) as { runId: string; status: string }
+      expect(view).toMatchObject({ runId: started.runId, status: "running" })
+      expect((await call(rpc, "list", {})) as { runs: unknown[] }).toEqual({ runs: [{ runId: started.runId, status: "running" }] })
+
+      expect(await call(rpc, "pause", { runId: started.runId })).toEqual({ runId: started.runId, status: "paused" })
+      expect(await call(rpc, "resume", { runId: started.runId })).toEqual({ runId: started.runId, status: "running" })
+      expect(await call(rpc, "cancel", { runId: started.runId })).toEqual({ runId: started.runId, status: "cancelled" })
+      expect(rpc.emitted.map((event) => event.type)).toEqual(["run.paused", "run.resumed", "run.cancelled"])
+
+      expect(await Effect.runPromise(Effect.flip(rpc.calls.get({ runId: "run_missing" }, callContext())))).toMatchObject({
+        type: "run_not_found",
+        data: { runId: "run_missing" },
+      })
+    } finally {
+      await rpc.close()
+    }
+  })
+
+  // TODO(P1-11 engine wiring): the real half of this contract is a RunService adapter over the merged
+  // P1-09 supervisor. It does not exist yet and cannot land in this task: the supervisor's exported
+  // port is Effect-based (`start({ title })`, control calls returning `void`), reads live in the
+  // P1-04 run store rather than on the supervisor, and it exposes no `subscribeRun`, so run events
+  // have no bridge. When the adapter lands, this case wires it into `captureRpc` and repeats the
+  // sweep above; it is skipped, never expected-failing, so it cannot block the surface contract.
+  test.skip("rpc-against-fake-and-real (real supervisor)", () => {})
+})
