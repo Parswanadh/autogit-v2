@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { Schema } from "effect"
+import { Effect, Exit, Schema, Scope } from "effect"
 import { Rpc } from "@opencode/schema/rpc"
+import type { RpcHandlers, RpcRegistration } from "@opencode/plugin/effect/rpc"
 import { AutogitRpc } from "../../src/surface/rpc-definition.js"
+import type { RunService } from "../../src/surface/rpc.js"
+import { makeFakeRunService, registerAutogitRpc } from "../../src/surface/rpc.js"
 
 const METHODS = ["start", "get", "list", "resume", "pause", "cancel"] as const
 
@@ -50,5 +53,114 @@ describe("AutogitRpc definition", () => {
       events: {},
     } as unknown as Rpc.Definition
     expect(() => Rpc.define(reserved)).toThrow(/reserved/)
+  })
+})
+
+// The host builds the RPC call context; the test replays its shape. The failure brand is
+// compile-time only, so a plain factory records what the handler declared.
+const callContext = () => ({
+  error: (type: string, message: string, data?: unknown) => ({ type, message, ...(data === undefined ? {} : { data }) }),
+})
+
+interface CapturedRpc {
+  readonly calls: Record<string, (input: unknown, context: unknown) => Effect.Effect<unknown, unknown>>
+  readonly emitted: Array<{ readonly runId: string; readonly type: string; readonly payload?: unknown }>
+  readonly close: () => Promise<void>
+}
+
+async function captureRpc(service: RunService): Promise<CapturedRpc> {
+  const emitted: Array<{ runId: string; type: string; payload?: unknown }> = []
+  // SAFETY: The heterogeneous registry erases each handler's concrete signature exactly like the
+  // promise-side adapter does; the definition under test pins the keys.
+  let captured: Record<string, (input: unknown, context: unknown) => Effect.Effect<unknown, unknown>> | undefined
+  const ctx = {
+    rpc: {
+      register: <const D extends Rpc.Definition>(_definition: D, handlers: RpcHandlers<NoInfer<D>>) => {
+        captured = handlers as unknown as CapturedRpc["calls"]
+        return Effect.succeed({
+          dispose: Effect.void,
+          events: {
+            emit: (...args: Rpc.EventInput<D>) =>
+              // SAFETY: args[1] is the run event data of the single event this definition declares.
+              Effect.sync(() => emitted.push(args[1] as (typeof emitted)[number])),
+          },
+        } as unknown as RpcRegistration<D>)
+      },
+    },
+  }
+  // The registration lives in a scope the test owns, so its finalizers run only when asked.
+  const scope = await Effect.runPromise(Scope.make())
+  await Effect.runPromise(Effect.provideService(registerAutogitRpc(ctx, service), Scope.Scope, scope))
+  if (captured === undefined) throw new Error("registerAutogitRpc registered no handlers")
+  return { calls: captured, emitted, close: () => Effect.runPromise(Scope.close(scope, Exit.void)) }
+}
+
+const call = (rpc: CapturedRpc, method: string, input: unknown) =>
+  Effect.runPromise(rpc.calls[method](input, callContext()))
+
+describe("AutogitRpc handlers", () => {
+  test("rpc-start-returns-ids", async () => {
+    const rpc = await captureRpc(makeFakeRunService())
+    try {
+      const started = (await call(rpc, "start", {
+        input: { mode: "paper", idea: "reproduce attention is all you need" },
+      })) as { runId: string; runSessionID: string }
+
+      expect(started.runId).toMatch(/^run_/)
+      // The run session is derived from the run ID, so a resumed run posts into the same session.
+      expect(started.runSessionID).toBe(`ses_autogit_${started.runId}`)
+    } finally {
+      await rpc.close()
+    }
+  })
+
+  test("rpc-lifecycle-round-trip", async () => {
+    const rpc = await captureRpc(makeFakeRunService())
+    try {
+      const started = (await call(rpc, "start", { input: { mode: "project", idea: "cli todo app" } })) as {
+        runId: string
+      }
+      const runId = started.runId
+
+      const view = (await call(rpc, "get", { runId })) as { runId: string; status: string; stages: unknown[] }
+      expect(view).toMatchObject({ runId, status: "running" })
+      const list = (await call(rpc, "list", {})) as { runs: Array<{ runId: string; status: string }> }
+      expect(list.runs).toContainEqual({ runId, status: "running" })
+
+      expect(await call(rpc, "pause", { runId })).toEqual({ runId, status: "paused" })
+      expect(rpc.emitted).toContainEqual({ runId, type: "run.paused" })
+      expect(await call(rpc, "resume", { runId })).toEqual({ runId, status: "running" })
+      expect(rpc.emitted).toContainEqual({ runId, type: "run.resumed" })
+      expect(await call(rpc, "cancel", { runId })).toEqual({ runId, status: "cancelled" })
+      expect(rpc.emitted).toContainEqual({ runId, type: "run.cancelled" })
+    } finally {
+      await rpc.close()
+    }
+  })
+
+  test("rpc-errors-surface-as-failures", async () => {
+    const rpc = await captureRpc(makeFakeRunService())
+    try {
+      const missing = await Effect.runPromise(Effect.flip(rpc.calls.get({ runId: "run_missing" }, callContext())))
+      expect(missing).toEqual({
+        type: "run_not_found",
+        message: expect.stringContaining("run_missing"),
+        data: { runId: "run_missing" },
+      })
+      expect(
+        await Effect.runPromise(Effect.flip(rpc.calls.pause({ runId: "run_missing" }, callContext()))),
+      ).toMatchObject({ type: "run_not_found", data: { runId: "run_missing" } })
+
+      const started = (await call(rpc, "start", { input: { mode: "paper", arxivId: "1706.03762" } })) as {
+        runId: string
+      }
+      await call(rpc, "cancel", { runId: started.runId })
+      // A run that already ended answers with the second declared failure, carrying its status.
+      expect(
+        await Effect.runPromise(Effect.flip(rpc.calls.pause({ runId: started.runId }, callContext()))),
+      ).toMatchObject({ type: "run_not_active", data: { runId: started.runId, status: "cancelled" } })
+    } finally {
+      await rpc.close()
+    }
   })
 })
