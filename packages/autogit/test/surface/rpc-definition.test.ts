@@ -4,7 +4,11 @@ import { Rpc } from "@opencode/schema/rpc"
 import type { RpcHandlers, RpcRegistration } from "@opencode/plugin/effect/rpc"
 import { AutogitRpc } from "../../src/surface/rpc-definition.js"
 import type { RunService } from "../../src/surface/rpc.js"
-import { makeFakeRunService, registerAutogitRpc } from "../../src/surface/rpc.js"
+import {
+  makeFakeRunService,
+  registerAutogitRpc,
+  RunConcurrencyReached,
+} from "../../src/surface/rpc.js"
 
 const METHODS = ["start", "get", "list", "resume", "pause", "cancel"] as const
 
@@ -41,6 +45,10 @@ describe("AutogitRpc definition", () => {
     for (const name of ["resume", "pause", "cancel"] as const) {
       expect(Object.keys(AutogitRpc.methods[name].errors ?? {}).sort()).toEqual(["run_not_active", "run_not_found"])
     }
+    // `start` refuses a launch that would exceed `concurrency.runs` (PRD §6.5.6) with its own
+    // declared failure, so a caller can tell it from an internal defect.
+    expect(AutogitRpc.methods.start.errors).toHaveProperty("concurrency_reached")
+    expect(decodes(AutogitRpc.methods.start.output, { runId: "run_1", runSessionID: "ses_autogit_run_1" })).toBe(true)
 
     // The reserved namespace stays closed: `rpc.*` error names never reach a definition. The error
     // map already rejects them at the type level, so the runtime guard is pinned through the
@@ -133,6 +141,36 @@ describe("AutogitRpc handlers", () => {
       expect(rpc.emitted).toContainEqual({ runId, type: "run.resumed" })
       expect(await call(rpc, "cancel", { runId })).toEqual({ runId, status: "cancelled" })
       expect(rpc.emitted).toContainEqual({ runId, type: "run.cancelled" })
+    } finally {
+      await rpc.close()
+    }
+  })
+
+  test("start-declares-concurrency-reached", async () => {
+    // A start that would exceed `concurrency.runs` (PRD §6.5.6) is a declared failure with the
+    // active run IDs, not a defect the host reports as `rpc.internal`.
+    const rpc = await captureRpc(
+      makeFakeRunService({
+        start: () =>
+          Promise.reject(
+            new RunConcurrencyReached({
+              maxConcurrentRuns: 1,
+              active: ["run_busy"],
+              message: "concurrency.runs is 1 and 1 run(s) are already active (run_busy)",
+            }),
+          ),
+      }),
+    )
+    try {
+      const failure = await Effect.runPromise(
+        Effect.flip(rpc.calls.start({ input: { mode: "project", idea: "cli todo app" } }, callContext())),
+      )
+
+      expect(failure).toEqual({
+        type: "concurrency_reached",
+        message: "concurrency.runs is 1 and 1 run(s) are already active (run_busy)",
+        data: { maxConcurrentRuns: 1, active: ["run_busy"] },
+      })
     } finally {
       await rpc.close()
     }

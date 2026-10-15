@@ -7,7 +7,7 @@ import { Permission } from "../../../core/src/permission.js"
 import type { CommandDefinition, CommandEditor } from "@opencode/plugin/effect/command"
 import type { ToolEditor } from "@opencode/plugin/effect/tool"
 import type { AgentEditor } from "@opencode/plugin/effect/agent"
-import AutogitPlugin from "../../src/index.js"
+import AutogitPlugin, { parseBundledAutogitAgent } from "../../src/index.js"
 import { host } from "../../../core/test/plugin/host.js"
 
 /**
@@ -20,6 +20,14 @@ function capturePlugin() {
   const agents: Agent.Info[] = []
   const rpc: Array<{ id: string; methods: readonly string[]; events: readonly string[] }> = []
   const context = host({
+    // The engine adapter is built at activation and resumes what the index reports as running, so
+    // the capture answers storage the way a real location does: an empty index.
+    storage: {
+      get: () => Effect.succeed(undefined),
+      set: () => Effect.void,
+      remove: () => Effect.void,
+      scan: () => Effect.succeed({ entries: [] }),
+    },
     tool: {
       transform: (callback) =>
         Effect.sync(() => {
@@ -85,7 +93,70 @@ function capturePlugin() {
   return { context, tools, commands, agents, rpc }
 }
 
-describe("bundled autogit agent", () => {
+describe("bundled autogit agent frontmatter", () => {
+  // The agent files of P1-10.2 (`autogit-requirements.md`, `autogit-architect.md`) are authored in
+  // YAML frontmatter, so the plugin's own parser has to read YAML, not just the JSON flow mapping
+  // the first draft used.
+  const yamlAgent = [
+    "---",
+    "description: Primary agent of a pipeline run",
+    "mode: primary",
+    "hidden: false",
+    "steps: 30",
+    "permissions:",
+    '  - action: "*"',
+    '    resource: "*"',
+    '    effect: deny',
+    '  - action: autogit_status',
+    '    resource: "*"',
+    '    effect: allow',
+    "---",
+    "",
+    "You are the AutoGIT run agent.",
+    "",
+  ].join("\n")
+
+  test("the plugin parses yaml frontmatter", () => {
+    const parsed = parseBundledAutogitAgent(yamlAgent, "autogit")
+
+    expect(parsed.id).toBe("autogit")
+    expect(parsed.info.mode).toBe("primary")
+    expect(parsed.info.hidden).toBe(false)
+    expect(parsed.info.steps).toBe(30)
+    expect(parsed.info.description).toBe("Primary agent of a pipeline run")
+    expect(parsed.info.permissions).toContainEqual({ action: "*", resource: "*", effect: "deny" })
+    expect(parsed.info.permissions).toContainEqual({ action: "autogit_status", resource: "*", effect: "allow" })
+    expect(parsed.info.system).toBe("You are the AutoGIT run agent.")
+  })
+
+  test("the plugin refuses a file without frontmatter", () => {
+    expect(() => parseBundledAutogitAgent("no frontmatter here", "autogit")).toThrow(/no frontmatter block/)
+  })
+
+  test("the plugin refuses an unreadable frontmatter block", () => {
+    expect(() => parseBundledAutogitAgent("---\nkey: \"unterminated\n---\nbody\n", "autogit")).toThrow(
+      /not readable YAML/,
+    )
+  })
+
+  test("the plugin refuses a block that is not an agent definition", () => {
+    expect(() => parseBundledAutogitAgent("---\nmode: banana\n---\nbody\n", "autogit")).toThrow(
+      /not an agent definition/,
+    )
+  })
+
+  test("the bundled agent file is yaml the plugin parses", async () => {
+    const source = await Bun.file(new URL("../../src/agents/autogit.md", import.meta.url)).text()
+    // The bundled block is authored in YAML, exactly like the node agents of P1-10.2, so this
+    // stays a real YAML document rather than a JSON flow mapping the loader happens to accept.
+    expect(source).toMatch(/^---\r?\ndescription: /)
+    const parsed = parseBundledAutogitAgent(source, "autogit")
+
+    expect(parsed.info.permissions).toContainEqual({ action: "autogit_status", resource: "*", effect: "allow" })
+    expect(parsed.info.permissions).toContainEqual({ action: "external_directory", resource: "*", effect: "deny" })
+    expect(parsed.info.system).toContain("autogit_status")
+  })
+
   test("agent-registered-visible-primary", async () => {
     const captured = capturePlugin()
     await Effect.runPromise(Effect.scoped(AutogitPlugin.effect(captured.context)))
