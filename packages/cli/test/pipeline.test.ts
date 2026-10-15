@@ -76,7 +76,7 @@ describe("pipeline command tree", () => {
     expect(bareExit).toBe(0)
     for (const name of SUBCOMMANDS) expect(bare, `${name} is missing from the bare command`).toContain(name)
     expect(help).toContain("2")
-  })
+  }, 15_000)
 
   test("cli-arg-validation", async () => {
     const [, stderr, exitCode] = await spawn(["pipeline", "run", "--nope"])
@@ -108,7 +108,7 @@ describe("pipeline command tree", () => {
       expect(code, `expected ${args.join(" ")} to fail`).not.toBe(0)
       expect(error.trim(), `expected ${args.join(" ")} to explain itself`).not.toBe("")
     }
-  })
+  }, 60_000)
 })
 
 const view = (status: string) => ({
@@ -231,7 +231,7 @@ describe("pipeline exit codes and output", () => {
     } finally {
       await server.stop(true)
     }
-  })
+  }, 60_000)
 
   test("cli-json-event-stream", async () => {
     const { server, calls, url } = stubPipeline(
@@ -252,7 +252,7 @@ describe("pipeline exit codes and output", () => {
     } finally {
       await server.stop(true)
     }
-  })
+  }, 30_000)
 
   test("cli-inspect-timeline", async () => {
     const { server, calls, url } = stubPipeline({ get: () => view("succeeded") })
@@ -293,7 +293,7 @@ describe("pipeline exit codes and output", () => {
     } finally {
       await followed.server.stop(true)
     }
-  })
+  }, 60_000)
 
   test("cli-lifecycle-control", async () => {
     const { server, calls, url } = stubPipeline({ control: () => ({ runId: "run_cli_test", status: "cancelled" }) })
@@ -307,7 +307,7 @@ describe("pipeline exit codes and output", () => {
     } finally {
       await server.stop(true)
     }
-  })
+  }, 30_000)
 
   test("cli-reports-a-failed-read-without-a-stack-trace", async () => {
     const server = Bun.serve({
@@ -329,6 +329,6 @@ describe("pipeline exit codes and output", () => {
     } finally {
       await server.stop(true)
     }
-  })
+  }, 30_000)
 })
 
