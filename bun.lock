@@ -114,11 +114,13 @@
       "name": "@autogit/pipeline",
       "version": "0.0.0",
       "dependencies": {
+        "@opencode/ai": "workspace:*",
         "@opencode/plugin": "workspace:*",
         "@opencode/schema": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
+        "@opencode/http-recorder": "workspace:*",
         "@opencode/sdk": "workspace:*",
         "@tsconfig/bun": "catalog:",
         "@types/bun": "catalog:",
