@@ -276,9 +276,10 @@ tasks:
   - id: P1-09
     title: Engine supervisor — start, resume-on-start, pause, cancel, progress messages
     phase: P1
-    status: in_progress
+    status: done
     owner: autogit-lead
     branch: p1-09-supervisor
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/18"
     agent: claude
     depends_on: [P1-07, P1-08]
     paths: ["packages/autogit/src/engine/supervisor.ts", "packages/autogit/src/engine/graph.ts", "packages/autogit/src/surface/progress.ts", "packages/autogit/test/engine/supervisor*.test.ts"]
