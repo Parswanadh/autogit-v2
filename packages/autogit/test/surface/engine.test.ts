@@ -11,6 +11,10 @@ import { PipelineDefaults } from "../../src/config/schema.js"
 import { foldEvents } from "../../src/engine/events.js"
 import { readEvents } from "../../src/engine/run-store.js"
 import { makeFakeHost } from "../../src/host/index.js"
+import type { SessionPromptInput } from "@opencode/client/effect/api"
+import type { CommandDefinition, CommandInvocation } from "@opencode/plugin/effect/command"
+import type { SessionDomain } from "@opencode/plugin/effect/session"
+import { registerAutogitCommands } from "../../src/surface/commands.js"
 import type { NodeRunner } from "../../src/surface/rpc.js"
 import { RunConcurrencyReached, RunNotActive, RunNotFound, makeEngineRunService } from "../../src/surface/rpc.js"
 
@@ -312,6 +316,46 @@ describe("RunService over the merged engine", () => {
       expect(await Effect.runPromise(resumed.resumeAll())).toEqual([started.runId])
       await next.entered
       expect((await resumed.service.get(started.runId)).status).toBe("running")
+    } finally {
+      await env.cleanup()
+    }
+  })
+  test("the start command replies with the engine's run id", async () => {
+    const env = await makeEnv()
+    try {
+      // PRD §14.1 over the wired engine: the command starts a real run and answers the invoking
+      // session with the run ID and the run session it belongs to.
+      const parked = parkingNode()
+      const engine = makeEngineRunService({
+        host: makeFakeHost(),
+        baseDir: env.baseDir,
+        runSessionModel,
+        runners: { requirements: parked.runner() },
+      })
+      const commands: CommandDefinition[] = []
+      const replies: SessionPromptInput[] = []
+      registerAutogitCommands(
+        { add: (definition) => commands.push(definition) },
+        {
+          prompt: (input: SessionPromptInput) =>
+            Effect.sync(() => {
+              replies.push(input)
+            }),
+        } as unknown as Pick<SessionDomain, "prompt">,
+        engine.service,
+      )
+
+      const command = commands.find((definition) => definition.name === "autogit")
+      expect(command).toBeDefined()
+      await Effect.runPromise(
+        Effect.orDie(command!.execute({ sessionID: "ses_command", prompt: { text: "build a cli that summarizes csv files" } } as unknown as CommandInvocation)),
+      )
+
+      expect(replies).toHaveLength(1)
+      const runId = /Run started: (run_[A-Z0-9]+) in session (ses_autogit_run_[A-Z0-9]+)/.exec(replies[0]?.text ?? "")
+      expect(runId).not.toBeNull()
+      expect((await engine.service.get(runId![1])).status).toBe("running")
+      await parked.entered
     } finally {
       await env.cleanup()
     }
