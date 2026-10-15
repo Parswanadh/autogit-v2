@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { ToolFailure } from "@opencode/ai"
 import { Schema } from "effect"
+import { Tool } from "@opencode/schema/tool"
 import {
   GithubSearchInput,
   makeGithubSearchTool,
@@ -167,9 +167,13 @@ describe("github_search tool", () => {
     } catch (error) {
       thrown = error
     }
-    expect(thrown).toBeInstanceOf(ToolFailure)
-    expect((thrown as ToolFailure).message).toContain("resets at")
-    expect((thrown as ToolFailure).message).toContain("rate limit")
+    expect(thrown).toBeInstanceOf(Tool.Error)
+    // Exactly the schema class, not the `@opencode/ai` `ToolFailure` subclass: the plugin must
+    // not depend on `@opencode/ai` (AGENTS.md dependency direction), so every failure it raises
+    // is this package's own `Tool.Error`.
+    expect((thrown as object).constructor).toBe(Tool.Error)
+    expect((thrown as Tool.Error).message).toContain("resets at")
+    expect((thrown as Tool.Error).message).toContain("rate limit")
   })
 
   test("gh-backend-parses-api-output", async () => {

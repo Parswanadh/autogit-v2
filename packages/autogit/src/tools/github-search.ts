@@ -3,8 +3,8 @@
 // configured, and reports the results as untrusted data so downstream prompts cannot mistake
 // them for instructions. All HTTP traffic runs behind the injected `fetchJson` seam so tests can
 // use `@opencode/http-recorder` cassettes instead of the network.
-import { ToolFailure } from "@opencode/ai"
 import { Schema } from "effect"
+import { Tool } from "@opencode/schema/tool"
 
 export const GithubSearchInput = Schema.Struct({
   query: Schema.String.check(Schema.isMinLength(1)),
@@ -72,11 +72,11 @@ function makeRepo(item: unknown): NormalizedRepo {
   const fullName = stringField(source, "fullName") ?? stringField(source, "full_name")
   const url = stringField(source, "url") ?? stringField(source, "html_url")
   const updatedAt = stringField(source, "updatedAt") ?? stringField(source, "updated_at")
-  if (fullName === undefined) throw new ToolFailure({ message: "GitHub search response missing field \"full_name\"" })
-  if (url === undefined) throw new ToolFailure({ message: "GitHub search response missing field \"html_url\"" })
-  if (updatedAt === undefined) throw new ToolFailure({ message: "GitHub search response missing field \"updated_at\"" })
+  if (fullName === undefined) throw new Tool.Error({ message: "GitHub search response missing field \"full_name\"" })
+  if (url === undefined) throw new Tool.Error({ message: "GitHub search response missing field \"html_url\"" })
+  if (updatedAt === undefined) throw new Tool.Error({ message: "GitHub search response missing field \"updated_at\"" })
   const stars = numberField(source, "stars") ?? numberField(source, "stargazers_count")
-  if (stars === undefined) throw new ToolFailure({ message: "GitHub search response missing field \"stargazers_count\"" })
+  if (stars === undefined) throw new Tool.Error({ message: "GitHub search response missing field \"stargazers_count\"" })
   return {
     fullName,
     url,
@@ -128,14 +128,14 @@ function extractMessage(json: unknown): string {
 
 function normalizeBody(kind: "repositories" | "code", json: unknown, perPage: number): GithubSearchOutput {
   if (typeof json !== "object" || json === null) {
-    throw new ToolFailure({ message: "GitHub search response was not a JSON object" })
+    throw new Tool.Error({ message: "GitHub search response was not a JSON object" })
   }
   const body = json as Record<string, unknown>
   const totalCountRaw = body.total_count
   const totalCount = typeof totalCountRaw === "number" ? Math.trunc(totalCountRaw) : 0
   const items = Array.isArray(body.items) ? body.items : []
   if (body.items !== undefined && !Array.isArray(body.items)) {
-    throw new ToolFailure({ message: "GitHub search response missing field \"items\"" })
+    throw new Tool.Error({ message: "GitHub search response missing field \"items\"" })
   }
   const results = items.slice(0, perPage).map((item) => makeRepo(item))
   return { kind, totalCount, results, untrusted: true as const }
@@ -179,7 +179,7 @@ export function makeGithubSearchTool(deps: GithubSearchDeps): {
     const perPage = Math.min(30, Math.max(1, input.perPage ?? perPageDefault))
     const token = await deps.resolveToken()
     if (kind === "code" && token === undefined) {
-      throw new ToolFailure({ message: "GitHub code search requires authentication; set a github credential or GITHUB_TOKEN/GH_TOKEN." })
+      throw new Tool.Error({ message: "GitHub code search requires authentication; set a github credential or GITHUB_TOKEN/GH_TOKEN." })
     }
     const endpoint = kind === "code" ? "code" : "repositories"
     const url = `https://api.github.com/search/${endpoint}?q=${encodeURIComponent(input.query)}&per_page=${perPage}`
@@ -199,7 +199,7 @@ export function makeGithubSearchTool(deps: GithubSearchDeps): {
       try {
         response = await deps.fetchJson(url, headers)
       } catch {
-        throw new ToolFailure({ message: `Unable to search GitHub for ${input.query}` })
+        throw new Tool.Error({ message: `Unable to search GitHub for ${input.query}` })
       }
       if (isRateLimited(response.status, response.headers, response.json)) {
         const { waitMs, resetAt } = computeWait(response.headers, nowMs())
@@ -207,23 +207,23 @@ export function makeGithubSearchTool(deps: GithubSearchDeps): {
           await sleepMs(waitMs)
           continue
         }
-        throw new ToolFailure({
+        throw new Tool.Error({
           message: `GitHub rate limit exceeded; resets at ${resetAt.toISOString()}. Retry later or set a token with higher quota.`,
         })
       }
       if (response.status >= 400) {
-        throw new ToolFailure({
+        throw new Tool.Error({
           message: `GitHub search failed (${response.status}): ${extractMessage(response.json)}`,
         })
       }
       try {
         return normalizeGithub(kind, response.json, perPage)
       } catch (error) {
-        if (error instanceof ToolFailure) throw error
-        throw new ToolFailure({ message: `GitHub search response missing field` })
+        if (error instanceof Tool.Error) throw error
+        throw new Tool.Error({ message: `GitHub search response missing field` })
       }
     }
-    throw new ToolFailure({ message: `Unable to search GitHub for ${input.query}` })
+    throw new Tool.Error({ message: `Unable to search GitHub for ${input.query}` })
   }
 
   async function runGh(input: GithubSearchInput): Promise<GithubSearchOutput> {
@@ -231,7 +231,7 @@ export function makeGithubSearchTool(deps: GithubSearchDeps): {
     const perPage = Math.min(30, Math.max(1, input.perPage ?? perPageDefault))
     const runGhApi = deps.runGhApi
     if (runGhApi === undefined) {
-      throw new ToolFailure({ message: "Unable to search GitHub for ${input.query}".replace("${input.query}", input.query) })
+      throw new Tool.Error({ message: "Unable to search GitHub for ${input.query}".replace("${input.query}", input.query) })
     }
     const args =
       kind === "repositories"
@@ -241,19 +241,19 @@ export function makeGithubSearchTool(deps: GithubSearchDeps): {
     try {
       stdout = await runGhApi(args)
     } catch {
-      throw new ToolFailure({ message: `Unable to search GitHub for ${input.query}` })
+      throw new Tool.Error({ message: `Unable to search GitHub for ${input.query}` })
     }
     let parsed: unknown
     try {
       parsed = JSON.parse(stdout)
     } catch {
-      throw new ToolFailure({ message: `GitHub search response missing field` })
+      throw new Tool.Error({ message: `GitHub search response missing field` })
     }
     try {
       return normalizeGithub(kind, parsed, perPage)
     } catch (error) {
-      if (error instanceof ToolFailure) throw error
-      throw new ToolFailure({ message: `GitHub search response missing field` })
+      if (error instanceof Tool.Error) throw error
+      throw new Tool.Error({ message: `GitHub search response missing field` })
     }
   }
 
