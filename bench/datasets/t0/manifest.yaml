@@ -61,8 +61,8 @@
     more than once, the minimum weight wins. Return the minimum-weight path as
     `(cost, [node, ...])` from `src` to `dst` inclusive; `src == dst` returns
     `(0.0, [src])`. Tie-break: among equal-cost paths return the lexicographically
-    smallest node list. Raise `ValueError` for negative weights, malformed rows,
-    or when `dst` is unreachable from `src`.
+    smallest node list. Raise `ValueError` for negative weights or malformed
+    rows. Return `(float('inf'), [])` when `dst` is unreachable from `src`.
   contract:
     module: graph_paths
     symbols:
@@ -78,14 +78,15 @@
   prompt: >-
     Implement `md_table.py` with `def format_table(rows: list[dict], columns=None,
     align=None) -> str`. Render a GitHub-flavored Markdown table: header row,
-    separator row of dashes, then one row per dict. `columns=None` uses the keys
-    of the first row in first-seen order; a row missing a key renders an empty
+    separator row, then one row per dict. `columns=None` uses the union of the
+    keys of all rows in first-seen order; a row missing a key renders an empty
     cell. Every cell is padded to the widest cell in its column (header included)
     and cells are joined with single spaces around pipes, e.g. `| a | bb |`.
     `align` may be `None` (all columns left-aligned), a single string applied to
     every column, or a dict mapping a column name to `left`, `right`, or
-    `center`; alignment changes only the content padding — the separator stays
-    dashes of the column width. A `|` inside a cell value is escaped as `\|`.
+    `center`; alignment changes the content padding and the separator marker
+    (`:--`, `:-:`, `--:`) per column. A `|` inside a cell value is escaped
+    as `\|`.
     The output ends with a trailing newline; `rows == []` returns the empty string.
   contract:
     module: md_table
@@ -105,8 +106,8 @@
     write; a new `TodoStore` on the same path reloads it). Each todo is
     `{"id": int, "text": str, "done": bool}` with 1-based ids assigned in
     insertion order. `add(text)` appends a todo with `done` false and returns its
-    id; `complete(id)` marks that todo done and returns `True`, or returns `False`
-    for an unknown id; `list()` returns the todo dicts in insertion order. The
+    id; `complete(id)` marks that todo done and returns `True`, and raises
+    `IndexError` when the id is out of range; `list()` returns the todo dicts in insertion order. The
     CLI supports `python main.py add "x"` (prints the new id), `python main.py
     list` (prints one line per todo in insertion order as `id. [ ] text` or
     `id. [x] text`), and `python main.py complete <id>` (prints nothing). Unknown
@@ -131,8 +132,8 @@
   prompt: >-
     Implement `expr_eval.py` with `def evaluate(expr: str, variables: dict[str,
     float] | None = None) -> float`. Support `+ - * /`, parentheses, unary minus,
-    the functions `sin`, `cos`, `min`, `max` (the latter two take exactly two
-    arguments), and exponentiation written as `^` or `**` — both mean power, `^`
+    the functions `sin`, `cos`, `sqrt`, `log`, `min`, `max` (the latter two
+    take exactly two arguments), and exponentiation written as `^` or `**` — both mean power, `^`
     is not XOR. Precedence: parentheses, then functions, then exponentiation
     (right-associative), then unary minus, then `*` and `/`, then `+` and `-`.
     Numbers are integer or decimal literals; names are looked up in `variables`

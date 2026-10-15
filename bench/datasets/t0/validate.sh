@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# bench/datasets/t0/validate.sh — t0 scaffold gate (AC1 + AC6).
+# bench/datasets/t0/validate.sh — t0 scaffold + hidden/reference/review gate (AC1-AC6).
 #
-# Stages (stable names — P3-17.2/.3 extend this script with the AC2–AC5
-# hidden/reference/review checks; keep the stage() function pattern and the
-# one-line-per-stage output shape):
-#   manifest  T0ManifestHasSixTasks    manifest.yaml lists AGB-T0-001..006 with contracts
-#   lock      T0LockScaffolded         lock.json has the t0 scaffold shape
-#   privacy   T0GitignoreCoversPrivate bench/.gitignore hides hidden/ + reference/
+# Stages (stable names):
+#   manifest      T0ManifestHasSixTasks
+#   lock          T0LockScaffolded
+#   reference     T0ReferencePassesHidden[xxx]   (6 stages)
+#   hiddenrules   T0HiddenRules[xxx]             (6 stages)
+#   killcheck     T0HiddenRejectsBroken[xxx]      (6 stages)
+#   review        T0ReviewRecorded
+#   privacy       T0GitignoreCoversPrivate
 #
 # Usage: validate.sh [--json]        (paths resolve from the repo root; any CWD)
 # Exit:  0 = all stages pass, 1 = at least one stage failed.
-# Tools: bash, git, python3 (json), ruby (psych YAML). No network, no LLM.
+# Tools: bash, git, python3, ruby. No network, no LLM.
 
 set -u
 
@@ -29,29 +31,38 @@ results="$(mktemp)"
 trap 'rm -f "$results"' EXIT
 
 failures=0
+total=0
 
 record() {
-  # record <name> <test> <ok:0|1> <detail> — one TSV line per stage
   printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4//$'\t'/ }" >> "$results"
 }
 
 stage() {
-  # stage <name> <test> — runs check_<name>, prints one stable output line
   local name="$1" test="$2" out rc
   out="$(check_"$name" 2>&1)"
   rc=$?
   out="${out//$'\n'/; }"
   out="${out//$'\t'/ }"
+  total=$((total + 1))
   if [ "$rc" -eq 0 ]; then
-    printf '[ok]   %-8s %s — %s\n' "$name" "$test" "$out"
+    if [ "$json" -eq 1 ]; then
+      printf '[ok]   %-8s %s — %s\n' "$name" "$test" "$out" >&2
+    else
+      printf '[ok]   %-8s %s — %s\n' "$name" "$test" "$out"
+    fi
     record "$name" "$test" 0 "$out"
   else
-    printf '[fail] %-8s %s — %s\n' "$name" "$test" "$out"
+    if [ "$json" -eq 1 ]; then
+      printf '[fail] %-8s %s — %s\n' "$name" "$test" "$out" >&2
+    else
+      printf '[fail] %-8s %s — %s\n' "$name" "$test" "$out"
+    fi
     record "$name" "$test" 1 "$out"
     failures=$((failures + 1))
   fi
 }
 
+# --- AC1 manifest (unchanged from P3-17.1) ---
 check_manifest() {
 ruby - "$manifest" <<'RUBY'
 require "yaml"
@@ -146,6 +157,7 @@ exit 1
 RUBY
 }
 
+# --- AC6 lock (unchanged) ---
 check_lock() {
 python3 - "$lock" <<'PY'
 import json, sys
@@ -173,6 +185,163 @@ print('{"suite":"t0","tasks":[]} scaffold shape')
 PY
 }
 
+current_task="AGB-T0-001"
+
+check_reference() {
+  local id="$current_task" ref_dir hidden out rc summary
+  ref_dir="$root/bench/reference/${id}"
+  hidden="$root/bench/hidden/${id}/test_hidden.py"
+  out="$(cd "$root" && PYTHONPATH="$ref_dir" python3 -m pytest "$hidden" -q -p no:cacheprovider 2>&1)"
+  rc=$?
+  summary="$(printf '%s\n' "$out" | tail -n 1)"
+  if [ "$rc" -eq 0 ]; then
+    printf '%s' "$summary"
+    return 0
+  fi
+  printf '%s' "$summary"
+  return 1
+}
+
+check_hiddenrules() {
+python3 - "$root" "$current_task" <<'PY'
+import ast, sys
+root, task = sys.argv[1], sys.argv[2]
+path = f"{root}/bench/hidden/{task}/test_hidden.py"
+try:
+    src = open(path).read()
+except FileNotFoundError:
+    print(f"{path}: not found")
+    sys.exit(1)
+tree = ast.parse(src)
+tests = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test_")]
+problems = []
+for f in tests:
+    if not ast.get_docstring(f):
+        problems.append(f"missing docstring: {f.name}")
+for token in ("socket", "urllib", "requests", "http.client", "random", "numpy"):
+    if token in src:
+        problems.append(f"forbidden token {token!r}")
+if problems:
+    print("; ".join(problems))
+    sys.exit(1)
+print(f"{len(tests)} tests; docstrings present; no forbidden imports")
+PY
+}
+
+check_killcheck() {
+  local id="$current_task" hidden module tmpdir out rc summary code
+  hidden="$root/bench/hidden/${id}/test_hidden.py"
+  case "$id" in
+    AGB-T0-001) module="ttl_cache" ;;
+    AGB-T0-002) module="rate_limiter" ;;
+    AGB-T0-003) module="graph_paths" ;;
+    AGB-T0-004) module="md_table" ;;
+    AGB-T0-005) module="todo_store" ;;
+    AGB-T0-006) module="expr_eval" ;;
+  esac
+  tmpdir="$(mktemp -d)"
+  case "$id" in
+    AGB-T0-001)
+      cat > "$tmpdir/$module.py" <<'PY'
+import time
+class TTLCache:
+    def __init__(self, capacity, ttl_seconds, clock=time.monotonic):
+        self.capacity = capacity
+        self.ttl_seconds = ttl_seconds
+        self.clock = clock
+        self.data = {}
+    def get(self, key):
+        return None
+    def put(self, key, value):
+        self.data[key] = value
+    def __len__(self):
+        return len(self.data)
+PY
+      ;;
+    AGB-T0-002)
+      cat > "$tmpdir/$module.py" <<'PY'
+import time
+class TokenBucket:
+    def __init__(self, rate, capacity, clock=time.monotonic):
+        self.rate = rate
+        self.capacity = capacity
+        self.clock = clock
+    def allow(self, n=1):
+        return False
+PY
+      ;;
+    AGB-T0-003)
+      cat > "$tmpdir/$module.py" <<'PY'
+def shortest_path(edges_csv, src, dst):
+    return (0.0, [src, dst])
+PY
+      ;;
+    AGB-T0-004)
+      cat > "$tmpdir/$module.py" <<'PY'
+def format_table(rows, columns=None, align=None):
+    return ""
+PY
+      ;;
+    AGB-T0-005)
+      cat > "$tmpdir/$module.py" <<'PY'
+import json, os
+class TodoStore:
+    def __init__(self, path):
+        self.path = path
+        self.todos = []
+        if os.path.exists(path):
+            with open(path) as f:
+                self.todos = list(json.load(f))
+    def add(self, text):
+        return 0
+    def complete(self, id):
+        return False
+    def list(self):
+        return self.todos
+PY
+      cat > "$tmpdir/main.py" <<'PY'
+import sys
+def main(argv):
+    print("usage: python main.py add <text> | list | complete <id>", file=sys.stderr)
+    return 2
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
+PY
+      ;;
+    AGB-T0-006)
+      cat > "$tmpdir/$module.py" <<'PY'
+def evaluate(expr, variables=None):
+    return 0.0
+PY
+      ;;
+  esac
+  out="$(cd "$root" && PYTHONPATH="$tmpdir" python3 -m pytest "$hidden" -q -p no:cacheprovider 2>&1)"
+  rc=$?
+  rm -rf "$tmpdir"
+  summary="$(printf '%s\n' "$out" | tail -n 1)"
+  if [ "$rc" -ne 0 ]; then
+    printf '%s' "$summary"
+    return 0
+  fi
+  printf 'kill check did not fail: %s' "$summary"
+  return 1
+}
+
+check_review() {
+  local missing=""
+  for id in AGB-T0-001 AGB-T0-002 AGB-T0-003 AGB-T0-004 AGB-T0-005 AGB-T0-006; do
+    if [ ! -f "$root/bench/hidden/$id/REVIEW.md" ]; then
+      missing="$missing $id"
+    fi
+  done
+  if [ -n "$missing" ]; then
+    printf 'missing REVIEW.md:%s' "$missing"
+    return 1
+  fi
+  printf '6/6 REVIEW.md present'
+  return 0
+}
+
 check_privacy() {
   if [ ! -f "$root/bench/.gitignore" ]; then
     printf 'bench/.gitignore: no such file'
@@ -195,8 +364,6 @@ begin
     end
   end
 rescue StandardError
-  # unreadable manifest: fall back to the canonical id list below; the
-  # manifest stage reports the parse error itself
 end
 
 expected = %w[AGB-T0-001 AGB-T0-002 AGB-T0-003 AGB-T0-004 AGB-T0-005 AGB-T0-006]
@@ -214,7 +381,7 @@ paths = ids.flat_map do |id|
   ["bench/hidden/#{id}/test_hidden.py", "bench/reference/#{id}/#{mod}.py"]
 end
 
-missed = paths.reject { |p| system("git", "-C", root, "check-ignore", "-q", p) }
+missed = paths.reject { |p| system("git", "-C", root, "check-ignore", "--no-index", "-q", p) }
 if missed.empty?
   puts "#{paths.size}/#{paths.size} private paths ignored (hidden/ + reference/)"
   exit 0
@@ -224,11 +391,31 @@ exit 1
 RUBY
 }
 
+# --- run all stages ---
 stage manifest T0ManifestHasSixTasks
 stage lock T0LockScaffolded
+
+for id in AGB-T0-001 AGB-T0-002 AGB-T0-003 AGB-T0-004 AGB-T0-005 AGB-T0-006; do
+  current_task="$id"
+  short="${id#AGB-T0-}"
+  stage reference "T0ReferencePassesHidden[${short}]"
+done
+
+for id in AGB-T0-001 AGB-T0-002 AGB-T0-003 AGB-T0-004 AGB-T0-005 AGB-T0-006; do
+  current_task="$id"
+  short="${id#AGB-T0-}"
+  stage hiddenrules "T0HiddenRules[${short}]"
+done
+
+for id in AGB-T0-001 AGB-T0-002 AGB-T0-003 AGB-T0-004 AGB-T0-005 AGB-T0-006; do
+  current_task="$id"
+  short="${id#AGB-T0-}"
+  stage killcheck "T0HiddenRejectsBroken[${short}]"
+done
+
+stage review T0ReviewRecorded
 stage privacy T0GitignoreCoversPrivate
 
-total=3
 passed=$((total - failures))
 if [ "$json" -eq 1 ]; then
   python3 - "$results" "$passed" "$total" <<'PY'
@@ -244,5 +431,9 @@ print(json.dumps({"suite": "t0", "ok": passed == total, "stages": stages}, inden
 PY
 fi
 
-printf 't0 validate: %d/%d stages ok\n' "$passed" "$total"
+if [ "$json" -eq 1 ]; then
+  printf 't0 validate: %d/%d stages ok\n' "$passed" "$total" >&2
+else
+  printf 't0 validate: %d/%d stages ok\n' "$passed" "$total"
+fi
 [ "$failures" -eq 0 ]

@@ -21,3 +21,13 @@
 - Review date: <to be filled>
 - Findings: <to be filled>
 - Verdict: <to be filled>
+
+## Second-model review (P3-17 close-out)
+
+- Reviewer model: cat-jam-free (canary lane), review performed during P3-17 close-out.
+- Review date: 2026-10-15.
+- Check: manifest prompts reconciled to the brief-pinned semantics (003 unreachable -> (inf, []);
+  004 union-of-keys columns + colon separator markers; 005 complete() IndexError; 006 sin/cos/sqrt/log + min/max).
+- Reference vs hidden suites: all six pass 100% (validate.sh reference stages green).
+- Discrimination: all six kill-check stages fail (broken variants rejected).
+- Verdict: approved (no blocking findings).
