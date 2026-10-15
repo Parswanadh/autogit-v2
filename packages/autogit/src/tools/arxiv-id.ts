@@ -9,21 +9,11 @@ export const ArxivId = Schema.Struct({
 const ACCEPTED = "Accepted forms: 2106.09685, 2106.09685v2, arXiv:2106.09685v3, https://arxiv.org/abs/2106.09685v2, hep-th/9910001 (optional vN)."
 
 function stripToCandidate(raw: string): string {
-  let candidate = raw.trim()
-  const arxivMatch = candidate.match(/arxiv\.org\/(?:abs|pdf)\/(.+)$/i)
-  if (arxivMatch) candidate = arxivMatch[1]
-  else {
-    const protoMatch = candidate.match(/^https?:\/\/[^/]+\/(.+)$/i)
-    if (protoMatch) {
-      const last = protoMatch[1].split("/").pop()
-      candidate = last === undefined ? protoMatch[1] : last
-    }
-  }
-  candidate = candidate.split(/[?#]/)[0]
-  candidate = candidate.replace(/\/+$/, "")
-  candidate = candidate.replace(/\.pdf$/i, "")
-  candidate = candidate.replace(/^arXiv:\s*/i, "")
-  return candidate
+  const trimmed = raw.trim()
+  const arxivPath = trimmed.match(/arxiv\.org\/(?:abs|pdf)\/(.+)$/i)?.[1]
+  const hostPath = trimmed.match(/^https?:\/\/[^/]+\/(.+)$/i)?.[1]
+  const candidate = arxivPath ?? hostPath?.split("/").pop() ?? trimmed
+  return candidate.split(/[?#]/)[0].replace(/\/+$/, "").replace(/\.pdf$/i, "").replace(/^arXiv:\s*/i, "")
 }
 
 export function parseArxivId(input: string): ArxivId {
