@@ -114,7 +114,6 @@
       "name": "@autogit/pipeline",
       "version": "0.0.0",
       "dependencies": {
-        "@opencode/ai": "workspace:*",
         "@opencode/plugin": "workspace:*",
         "@opencode/schema": "workspace:*",
         "effect": "catalog:",
