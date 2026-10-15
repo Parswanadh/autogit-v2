@@ -296,4 +296,89 @@ describe("requirements node execution (AC1)", () => {
       await rm(base, { recursive: true, force: true })
     }
   })
+
+  test("requirements-submit-reports-the-node-check-wording", async () => {
+    // The submit tool is the only door into a run, so the requirements node's own checks run
+    // there (PRD §7.2 row 2). The refusal therefore carries the node's message: it names the
+    // field as `requirements[].priority` / `requirements[].id` and cites the PRD row it comes from.
+    const base = await mkdtemp(path.join(tmpdir(), "autogit-requirements-"))
+    try {
+      const run = await Effect.runPromise(createRun({ baseDir: base, title: "requirements delegation" }))
+      const submit = runStoreSubmitDeps({
+        getMetadata: async () => ({ autogit: { runId: run.runId, node: "requirements", attempt: 0 } }),
+        resolveRunDir: async () => run.runDir,
+      })
+      const definition = submitDefinitions().find((entry) => entry.toolName === "submit_requirements")
+      if (definition === undefined) throw new Error("no submit_requirements definition")
+      const tool = makeSubmitTool(definition, submit)
+      const context = {
+        sessionID: Session.ID.make("ses_requirements_delegate"),
+        agent: AGENT,
+        messageID: SessionMessage.ID.make("msg_delegate"),
+        id: "call_delegate",
+      } as Tool.Context
+      const valid = (await fixture("valid-requirements.json")) as {
+        readonly requirements: ReadonlyArray<Record<string, unknown>>
+      }
+      const refuse = (input: unknown) =>
+        Effect.runPromise(tool.execute(input, context)).then(
+          () => {
+            throw new Error("expected submit_requirements to refuse the payload")
+          },
+          (error: unknown) => {
+            if (!(error instanceof Tool.Error)) throw error
+            return error.message
+          },
+        )
+
+      const duplicate = { ...valid, requirements: [...valid.requirements, valid.requirements[0] ?? {}] }
+      expect(await refuse(duplicate)).toContain("requirements[].id: duplicate id REQ-1")
+
+      const noMust = {
+        ...valid,
+        requirements: valid.requirements.map((entry) => ({ ...entry, priority: "should" })),
+      }
+      expect(await refuse(noMust)).toContain("requirements[].priority: expected at least one requirement")
+      expect(await refuse(noMust)).toContain("PRD §7.2 row 2")
+    } finally {
+      await rm(base, { recursive: true, force: true })
+    }
+  })
+
+  test("requirements-submit-refuses-a-non-python-language", async () => {
+    // PRD §7.2 row 2's third check, seen from the submit path. P1-03 closes `language` to the
+    // python literal, so the artifact schema refuses a rust payload with the field named before
+    // the node's own guard ever runs; both boundaries are asserted (see the checks describe).
+    const base = await mkdtemp(path.join(tmpdir(), "autogit-requirements-"))
+    try {
+      const run = await Effect.runPromise(createRun({ baseDir: base, title: "requirements language" }))
+      const submit = runStoreSubmitDeps({
+        getMetadata: async () => ({ autogit: { runId: run.runId, node: "requirements", attempt: 0 } }),
+        resolveRunDir: async () => run.runDir,
+      })
+      const definition = submitDefinitions().find((entry) => entry.toolName === "submit_requirements")
+      if (definition === undefined) throw new Error("no submit_requirements definition")
+      const failure = await Effect.runPromise(
+        makeSubmitTool(definition, submit).execute(await fixture("invalid-requirements-language.json"), {
+          sessionID: Session.ID.make("ses_requirements_language"),
+          agent: AGENT,
+          messageID: SessionMessage.ID.make("msg_language"),
+          id: "call_language",
+        } as Tool.Context),
+      ).then(
+        () => {
+          throw new Error("expected submit_requirements to refuse the payload")
+        },
+        (error: unknown) => {
+          if (!(error instanceof Tool.Error)) throw error
+          return error
+        },
+      )
+
+      expect(failure.message).toContain("language")
+      expect(await exists(path.join(run.runDir, "artifacts", "requirements", "0.json"))).toBe(false)
+    } finally {
+      await rm(base, { recursive: true, force: true })
+    }
+  })
 })

@@ -17,11 +17,18 @@ import { createRun, readEvents } from "../../src/engine/run-store.js"
 import { makeFakeHost } from "../../src/host/index.js"
 import type { AutogitHost } from "../../src/host/index.js"
 import { makeSubmitTool, runStoreSubmitDeps, submitDefinitions } from "../../src/tools/submit.js"
+import type { SubmitDefinition } from "../../src/tools/submit.js"
 import { architectNode, checkArchitecture, renderArchitectPrompt, SHADOWED_MODULE_NAMES } from "../../src/nodes/architect.js"
 
 const MODEL = "prov/model-a"
 const MODEL_REF = Model.Ref.parse(MODEL)
 const AGENT = "autogit-architect"
+
+function definition(toolName: string): SubmitDefinition {
+  const found = submitDefinitions().find((entry) => entry.toolName === toolName)
+  if (found === undefined) throw new Error(`no submit definition registered for ${toolName}`)
+  return found
+}
 
 async function fixture(name: string): Promise<unknown> {
   return Bun.file(new URL(`./fixtures/${name}`, import.meta.url)).json()
@@ -240,11 +247,6 @@ function scriptedHost(input: {
     getMetadata: async (sessionID) => metadata.get(sessionID),
     resolveRunDir: async () => input.runDir,
   })
-  const definition = (toolName: string) => {
-    const found = submitDefinitions().find((entry) => entry.toolName === toolName)
-    if (found === undefined) throw new Error(`no submit definition registered for ${toolName}`)
-    return found
-  }
   const tool = makeSubmitTool(definition("submit_architecture_spec"), submit)
   const host: AutogitHost = {
     ...input.inner,
@@ -386,5 +388,83 @@ describe("architect node execution (AC2)", () => {
     } finally {
       await rm(base, { recursive: true, force: true })
     }
+  })
+})
+
+interface SubmitOutcome {
+  /** Set when the tool refused the payload, which is the actionable answer the model gets. */
+  readonly failure: Tool.Error | undefined
+  readonly artifactWritten: boolean
+}
+
+/**
+ * One `submit_architecture_spec` call through the real tool, against a run whose requirements
+ * artifact is already accepted: the architect node runs after the requirements node, so the
+ * traceability check reads the `must` ids out of that durable artifact (PRD §7.2 row 10).
+ */
+async function submitArchitect(payload: unknown): Promise<SubmitOutcome> {
+  const base = await mkdtemp(path.join(tmpdir(), "autogit-architect-"))
+  try {
+    const run = await Effect.runPromise(createRun({ baseDir: base, title: "architect submit" }))
+    const metadata = new Map<string, Record<string, unknown>>()
+    const deps = runStoreSubmitDeps({
+      getMetadata: async (sessionID) => metadata.get(sessionID),
+      resolveRunDir: async () => run.runDir,
+    })
+    const stamp = (sessionID: string, node: string) =>
+      metadata.set(sessionID, { autogit: { runId: run.runId, node, attempt: 0 } })
+    stamp("ses_req", "requirements")
+    stamp("ses_arc", "architect")
+    const call = (toolName: string, sessionID: string, input: unknown) =>
+      Effect.runPromise(
+        makeSubmitTool(definition(toolName), deps).execute(input, {
+          sessionID: Session.ID.make(sessionID),
+          agent: AGENT,
+          messageID: SessionMessage.ID.make(`msg_${sessionID}`),
+          id: `call_${sessionID}`,
+        } as Tool.Context),
+      )
+    // The accepted requirements of the run, written by the requirements submit tool itself.
+    await call("submit_requirements", "ses_req", await fixture("valid-requirements.json"))
+
+    const failure = await call("submit_architecture_spec", "ses_arc", payload).then(
+      () => undefined,
+      (error: unknown) => {
+        if (!(error instanceof Tool.Error)) throw error
+        return error
+      },
+    )
+    return { failure, artifactWritten: await exists(path.join(run.runDir, "artifacts", "architect", "0.json")) }
+  } finally {
+    await rm(base, { recursive: true, force: true })
+  }
+}
+
+describe("architect node checks on the submit path", () => {
+  // PRD §9: the submit tool is the only way an artifact enters a run, so the node's deterministic
+  // checks have to run there — a payload the node refuses must never reach the run store.
+  const REFUSALS = [
+    { fixture: "invalid-architecture-shadow.json", names: ["json.py", "shadows"] },
+    { fixture: "invalid-architecture-cycle.json", names: ["cycle"] },
+    { fixture: "invalid-architecture-manifest.json", names: ["requirements.txt"] },
+    { fixture: "invalid-architecture-unmapped-must.json", names: ["REQ-1", "traceability"] },
+  ] as const
+
+  for (const refusal of REFUSALS) {
+    test(`submit-refuses-${refusal.fixture}`, async () => {
+      const outcome = await submitArchitect(await fixture(refusal.fixture))
+
+      expect(outcome.failure).toBeInstanceOf(Tool.Error)
+      for (const name of refusal.names) expect(outcome.failure?.message).toContain(name)
+      // Nothing was written, so the node cannot read a bad artifact back.
+      expect(outcome.artifactWritten).toBe(false)
+    })
+  }
+
+  test("submit-accepts-the-payload-the-architect-check-accepts", async () => {
+    const outcome = await submitArchitect(await fixture("valid-architecture.json"))
+
+    expect(outcome.failure).toBeUndefined()
+    expect(outcome.artifactWritten).toBe(true)
   })
 })
