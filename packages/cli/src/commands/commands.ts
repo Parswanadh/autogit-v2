@@ -417,6 +417,123 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
         ...PermissionParams,
       },
     }),
+    Spec.make("pipeline", {
+      // The exit-code table is PRD §14.2: 0 succeeded, 2 needs_attention, 1 failed, 130 cancelled.
+      // `needs_attention` reporting 2 rather than 1 is deliberate, so a script can tell a run that
+      // stopped for a decision from one that broke; it is not a usage error.
+      description:
+        "Manage AutoGIT pipeline runs. Exit codes: 0 succeeded, 2 needs_attention, 1 failed, 130 cancelled",
+      commands: [
+        Spec.make("run", {
+          description: "Start an AutoGIT pipeline run and follow it",
+          params: {
+            ...ServerParams,
+            idea: Argument.string("idea").pipe(
+              Argument.withDescription("Idea to implement; omit it when passing --arxiv or --topic"),
+              Argument.variadic({ min: 0 }),
+            ),
+            arxiv: Flag.string("arxiv").pipe(
+              Flag.withDescription("arXiv ID or abs URL of the paper to reproduce"),
+              Flag.optional,
+            ),
+            topic: Flag.string("topic").pipe(
+              Flag.withDescription('Discovery topic to search for; quote multi-word topics ("agent memory")'),
+              Flag.optional,
+            ),
+            since: Flag.string("since").pipe(
+              Flag.withDescription("Earliest date of the discovery search window, as YYYY-MM-DD"),
+              Flag.optional,
+            ),
+            config: Flag.string("config").pipe(
+              Flag.withDescription("Pipeline config file, above the project and global layers (PRD §13)"),
+              Flag.optional,
+            ),
+            publish: Flag.choice("publish", ["local", "github"]).pipe(
+              Flag.withDescription("Where the package node publishes the result"),
+              Flag.optional,
+            ),
+            budgetUsd: Flag.float("budget-usd").pipe(
+              Flag.withDescription("Run cost cap in USD; also set with budget.maxCostUSD in pipeline.jsonc"),
+              Flag.optional,
+            ),
+            rounds: Flag.integer("rounds").pipe(
+              Flag.withSchema(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+              Flag.withDescription("Number of debate rounds"),
+              Flag.optional,
+            ),
+            free: Flag.boolean("free").pipe(
+              Flag.withDescription("Use only free models (policy.freeOnly)"),
+              Flag.withDefault(false),
+            ),
+            json: Flag.boolean("json").pipe(
+              Flag.withDescription("Print one JSON run event per line instead of the human timeline"),
+              Flag.withDefault(false),
+            ),
+            detach: Flag.boolean("detach").pipe(
+              Flag.withDescription("Start the run and return without following its events"),
+              Flag.withDefault(false),
+            ),
+          },
+        }),
+        Spec.make("list", {
+          description: "List AutoGIT runs",
+          params: ServerParams,
+        }),
+        Spec.make("status", {
+          description: "Show one run's stage table and usage",
+          params: {
+            ...ServerParams,
+            runId: Argument.string("runId").pipe(Argument.withDescription("Run ID to report on")),
+            json: Flag.boolean("json").pipe(Flag.withDescription("Print the run as JSON"), Flag.withDefault(false)),
+          },
+        }),
+        Spec.make("inspect", {
+          description: "Render one run's timeline: node, attempt, model, duration, tokens, cost, outcome, route reason",
+          params: {
+            ...ServerParams,
+            runId: Argument.string("runId").pipe(Argument.withDescription("Run ID to inspect")),
+            events: Flag.boolean("events").pipe(
+              Flag.withDescription("Fold the run's live events into the timeline"),
+              Flag.withDefault(false),
+            ),
+          },
+        }),
+        Spec.make("cancel", {
+          description: "Cancel a run (exit code 130: the run ends cancelled)",
+          params: {
+            ...ServerParams,
+            runId: Argument.string("runId").pipe(Argument.withDescription("Run ID to cancel")),
+          },
+        }),
+        Spec.make("resume", {
+          description: "Resume a paused run",
+          params: {
+            ...ServerParams,
+            runId: Argument.string("runId").pipe(Argument.withDescription("Run ID to resume")),
+          },
+        }),
+        Spec.make("pause", {
+          description: "Pause a running run",
+          params: {
+            ...ServerParams,
+            runId: Argument.string("runId").pipe(Argument.withDescription("Run ID to pause")),
+          },
+        }),
+        Spec.make("config", {
+          description: "Show the resolved pipeline configuration and the layers it came from",
+          params: {
+            config: Flag.string("config").pipe(
+              Flag.withDescription("Pipeline config file, above the project and global layers (PRD §13)"),
+              Flag.optional,
+            ),
+            print: Flag.boolean("print").pipe(
+              Flag.withDescription("Print every resolved leaf with the layer that set it"),
+              Flag.withDefault(false),
+            ),
+          },
+        }),
+      ],
+    }),
     Spec.make("session", {
       description: "Manage sessions",
       commands: [
