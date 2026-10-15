@@ -84,14 +84,7 @@ interface GitOutcome {
 
 // Hermetic git: a fixed author, no signing, no ambient config, and no terminal prompt, so a run
 // never depends on (or mutates) the user's git environment.
-const GIT_FLAGS = [
-  "-c",
-  "user.name=autogit",
-  "-c",
-  "user.email=autogit@localhost",
-  "-c",
-  "commit.gpgsign=false",
-]
+const GIT_FLAGS = ["-c", "user.name=autogit", "-c", "user.email=autogit@localhost", "-c", "commit.gpgsign=false"]
 
 const GIT_ENV = {
   ...process.env,
@@ -139,18 +132,9 @@ function runGit(dir: string, args: readonly string[], reason: string): Effect.Ef
 export function initWorkspace(input: InitWorkspaceInput): Effect.Effect<{ headSha: string }, WorkspaceError> {
   return Effect.gen(function* () {
     const dir = input.dir
-    yield* Effect.tryPromise({
-      try: () => mkdir(dir, { recursive: true }),
-      catch: (cause: unknown) => new WorkspaceError({ reason: "initWorkspace", dir, detail: String(cause) }),
-    })
-    yield* Effect.tryPromise({
-      try: () => Bun.write(path.join(dir, ".gitignore"), GITIGNORE_TEMPLATE),
-      catch: (cause: unknown) => new WorkspaceError({ reason: "initWorkspace", dir, detail: String(cause) }),
-    })
-    yield* Effect.tryPromise({
-      try: () => Bun.write(path.join(dir, "AGENTS.md"), AGENTS_MD_TEMPLATE),
-      catch: (cause: unknown) => new WorkspaceError({ reason: "initWorkspace", dir, detail: String(cause) }),
-    })
+    yield* makeWorkspaceDir(dir)
+    yield* writeWorkspaceFile(dir, ".gitignore", GITIGNORE_TEMPLATE)
+    yield* writeWorkspaceFile(dir, "AGENTS.md", AGENTS_MD_TEMPLATE)
     yield* runGit(dir, ["init", "-b", "main"], "initWorkspace")
     yield* runGit(dir, ["add", "-A"], "initWorkspace")
     yield* runGit(
@@ -160,6 +144,20 @@ export function initWorkspace(input: InitWorkspaceInput): Effect.Effect<{ headSh
     )
     const head = yield* runGit(dir, ["rev-parse", "--verify", "HEAD"], "initWorkspace")
     return { headSha: head.stdout.trim() }
+  })
+}
+
+function makeWorkspaceDir(dir: string): Effect.Effect<void, WorkspaceError> {
+  return Effect.tryPromise({
+    try: () => mkdir(dir, { recursive: true }),
+    catch: (cause: unknown) => new WorkspaceError({ reason: "initWorkspace", dir, detail: String(cause) }),
+  })
+}
+
+function writeWorkspaceFile(dir: string, name: string, content: string): Effect.Effect<void, WorkspaceError> {
+  return Effect.tryPromise({
+    try: () => Bun.write(path.join(dir, name), content),
+    catch: (cause: unknown) => new WorkspaceError({ reason: "initWorkspace", dir, detail: String(cause) }),
   })
 }
 
@@ -183,6 +181,7 @@ export function isGitRepo(dir: string): Effect.Effect<boolean, WorkspaceError> {
     catch: (cause: unknown) => new WorkspaceError({ reason: "isGitRepo", dir, detail: String(cause) }),
   }).pipe(Effect.map((outcome) => outcome.code === 0))
 }
+
 /**
  * Stages everything and commits with the deterministic `autogit(<node>#<attempt>)` subject. A
  * retry of the same `(node, attempt)` on an unchanged tree is a no-op that returns the current
@@ -213,6 +212,7 @@ export function commitWorkspace(
     return { sha: yield* headSha(dir), committed: true }
   })
 }
+
 /** Tags the workspace HEAD, typically `autogit/<runId>/verify-<n>` per PRD §6.5.3. */
 export function tagCommit(input: TagCommitInput): Effect.Effect<void, WorkspaceError> {
   return Effect.gen(function* () {

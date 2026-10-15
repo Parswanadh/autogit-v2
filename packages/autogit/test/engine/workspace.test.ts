@@ -55,8 +55,7 @@ async function git(dir: string, args: readonly string[]): Promise<string> {
   return text.trim()
 }
 
-const write = (dir: string, name: string, content: string) =>
-  Effect.promise(() => Bun.write(`${dir}/${name}`, content))
+const write = (dir: string, name: string, content: string) => Effect.promise(() => Bun.write(`${dir}/${name}`, content))
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
 
