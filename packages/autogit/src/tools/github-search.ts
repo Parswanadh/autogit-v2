@@ -231,7 +231,7 @@ export function makeGithubSearchTool(deps: GithubSearchDeps): {
     const perPage = Math.min(30, Math.max(1, input.perPage ?? perPageDefault))
     const runGhApi = deps.runGhApi
     if (runGhApi === undefined) {
-      throw new Tool.Error({ message: "Unable to search GitHub for ${input.query}".replace("${input.query}", input.query) })
+      throw new Tool.Error({ message: `Unable to search GitHub for ${input.query}` })
     }
     const args =
       kind === "repositories"

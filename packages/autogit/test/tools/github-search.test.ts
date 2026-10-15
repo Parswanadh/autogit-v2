@@ -190,6 +190,46 @@ describe("github_search tool", () => {
     expect(result.results[0].stars).toBe(9)
   })
 
+  test("gh-backend-invokes-search-args", async () => {
+    const args: string[] = []
+    const tool = makeGithubSearchTool({
+      fetchJson: async () => ({ status: 200, headers: new Headers(), json: {} }),
+      resolveToken: async () => undefined,
+      backend: "gh",
+      runGhApi: async (invoked) => {
+        args.push(...invoked)
+        return "[]"
+      },
+    })
+    await tool.execute({ query: "rate limiter", perPage: 5 }, context)
+
+    expect(args).toEqual([
+      "search",
+      "repos",
+      "rate limiter",
+      "--per-page",
+      "5",
+      "--json",
+      "fullName,url,description,stars,language,updatedAt",
+    ])
+  })
+
+  test("gh-backend-without-runner-fails-actionably", async () => {
+    const tool = makeGithubSearchTool({
+      fetchJson: async () => ({ status: 200, headers: new Headers(), json: {} }),
+      resolveToken: async () => undefined,
+      backend: "gh",
+    })
+    let thrown: unknown
+    try {
+      await tool.execute({ query: "rate limiter" }, context)
+    } catch (error) {
+      thrown = error
+    }
+    expect(thrown).toBeInstanceOf(Tool.Error)
+    expect((thrown as Tool.Error).message).toContain("rate limiter")
+  })
+
   test("cassette-replay-deterministic", async () => {
     const fetchJson = async () => ({
       status: 200,
