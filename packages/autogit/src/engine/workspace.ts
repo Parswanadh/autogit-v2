@@ -163,13 +163,6 @@ export function initWorkspace(input: InitWorkspaceInput): Effect.Effect<{ headSh
   })
 }
 
-// TDD staging stubs: each later step replaces one with its implementation, so the remaining tests
-// fail for the honest reason (the function is not implemented) instead of an import error.
-const unimplemented =
-  (reason: string) =>
-  (dir: string): Effect.Effect<never, WorkspaceError> =>
-    Effect.failSync(() => new WorkspaceError({ reason, dir, detail: `${reason} is not implemented yet` }))
-
 /** The workspace's HEAD, or a WorkspaceError on an empty repository. */
 export function headSha(dir: string): Effect.Effect<string, WorkspaceError> {
   return runGit(dir, ["rev-parse", "--verify", "HEAD"], "headSha").pipe(Effect.map((outcome) => outcome.stdout.trim()))
@@ -220,7 +213,37 @@ export function commitWorkspace(
     return { sha: yield* headSha(dir), committed: true }
   })
 }
-export const tagCommit: (input: TagCommitInput) => Effect.Effect<void, WorkspaceError> = (input) =>
-  unimplemented("tagCommit")(input.dir)
-export const resetToBest: (input: ResetToBestInput) => Effect.Effect<ResetToBestResult, WorkspaceError> = (input) =>
-  unimplemented("resetToBest")(input.dir)
+/** Tags the workspace HEAD, typically `autogit/<runId>/verify-<n>` per PRD §6.5.3. */
+export function tagCommit(input: TagCommitInput): Effect.Effect<void, WorkspaceError> {
+  return Effect.gen(function* () {
+    if (!VERIFY_TAG.test(input.tag))
+      return yield* new WorkspaceError({
+        reason: "tagCommit",
+        dir: input.dir,
+        detail: `invalid tag ${JSON.stringify(input.tag)}; expected autogit/<runId>[/verify-<n>]`,
+      })
+    // Force: re-verifying the same verify-<n> after a re-run moves the tag instead of failing.
+    yield* runGit(input.dir, ["tag", "-f", input.tag, "HEAD"], "tagCommit")
+  })
+}
+
+/**
+ * Resets the workspace to the recorded best SHA (PRD §6.5.3). The diff of
+ * `bestSha..headBefore` is taken before the reset so diagnose sees exactly what the regressed
+ * commit changed; the tags the verify step wrote keep that commit reachable afterwards.
+ */
+export function resetToBest(input: ResetToBestInput): Effect.Effect<ResetToBestResult, WorkspaceError> {
+  return Effect.gen(function* () {
+    const dir = input.dir
+    if (!SHA.test(input.bestSha))
+      return yield* new WorkspaceError({
+        reason: "resetToBest",
+        dir,
+        detail: `invalid bestSha ${JSON.stringify(input.bestSha)}; expected a 40-character lowercase hex sha`,
+      })
+    const headBefore = yield* headSha(dir)
+    const diff = yield* runGit(dir, ["diff", `${input.bestSha}..${headBefore}`], "resetToBest")
+    yield* runGit(dir, ["reset", "--hard", input.bestSha], "resetToBest")
+    return { headBefore, headAfter: yield* headSha(dir), diff: diff.stdout }
+  })
+}
