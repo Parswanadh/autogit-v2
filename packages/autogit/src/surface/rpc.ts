@@ -349,7 +349,7 @@ export type NodeRunner = (input: NodeRunInput) => Effect.Effect<{ readonly termi
 
 export interface EngineRunServiceInput {
   readonly host: AutogitHost
-  /** Directory that holds `runs/<runId>` (PRD §13 `output.baseDir`). */
+  /** Directory the run store keeps its `runs/<runId>` tree in (PRD §13 `output.runsDir`). */
   readonly baseDir: string
   /** The run session's model reference; `undefined` fails a run actionably, never silently. */
   readonly runSessionModel: () => Effect.Effect<Model.Ref | undefined, never>
@@ -551,7 +551,8 @@ export function makeEngineRunService(input: EngineRunServiceInput): EngineRunSer
           runSessionID: runSessionIDOf(request.runId),
           runDir,
           workspaceDir: path.join(runDir, "workspace"),
-          attempt: request.attempt + 1,
+          // The supervisor numbers attempts from one, exactly as the executor does.
+          attempt: request.attempt,
           host: input.host,
           model,
         }).pipe(
@@ -647,7 +648,7 @@ export function makeEngineRunService(input: EngineRunServiceInput): EngineRunSer
 
   const service: RunService = {
     start: async (request, options) => {
-      // A refusal whose runs have all ended in the dump is an engine still releasing them, not a
+      // A refusal whose runs have all ended in the log is an engine still releasing them, not a
       // full pipeline, so the launch is retried while it settles. A genuinely busy engine, or a
       // settle that runs out, lets the failure travel to the caller unchanged.
       const deadline = Date.now() + SETTLE_MS
