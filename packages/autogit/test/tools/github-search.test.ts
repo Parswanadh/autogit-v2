@@ -3,7 +3,6 @@ import { ToolFailure } from "@opencode/ai"
 import { Schema } from "effect"
 import {
   GithubSearchInput,
-  GithubSearchOutput,
   makeGithubSearchTool,
   registerGithubSearchTool,
 } from "../../src/tools/github-search.js"
