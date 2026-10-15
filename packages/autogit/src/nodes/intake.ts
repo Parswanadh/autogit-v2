@@ -9,24 +9,17 @@
 import { Data, Effect, Schema } from "effect"
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
-import type { AutogitHost, ModelRef, SessionID } from "../host/interface.js"
+import type { AutogitHost, ModelRef } from "../host/interface.js"
 import { RunBrief } from "../artifacts/intake.js"
+import type { NodeContext } from "./context.js"
+import { git } from "./git.js"
+
+// Re-exported so the merged P1-10.1 consumers of `nodes/intake.js` keep resolving the shared shape.
+export type { NodeContext } from "./context.js"
 
 export class IntakeError extends Data.TaggedError("AutogitNode.IntakeError")<{
   readonly message: string
 }> {}
-
-/**
- * Where a node runs (PRD §6.4): the run's durable directory, the generated project and the
- * attempt index. Every node takes the same context, so a node never resolves paths itself.
- */
-export interface NodeContext {
-  readonly runId: string
-  readonly runSessionID: SessionID
-  readonly runDir: string
-  readonly workspaceDir: string
-  readonly attempt: number
-}
 
 /** What the CLI or `/autogit` command handed the run (PRD §6.4 `RunInput`). */
 export interface RawInput {
@@ -73,48 +66,6 @@ function arxivRefOf(input: RawInput): string | undefined {
   // is looked for in the text, the way `autogit run --arxiv 2106.09685` arrives.
   if (input.arxivId !== undefined) return ARXIV_ALONE.exec(input.arxivId)?.[1]
   return ARXIV_IN_TEXT.exec(input.text)?.[1]
-}
-
-/** Hermetic git: no ambient config, a fixed author, and signing off so a commit needs no key. */
-const GIT_FLAGS = [
-  "-c",
-  "user.name=AutoGIT",
-  "-c",
-  "user.email=autogit@localhost",
-  "-c",
-  "commit.gpgsign=false",
-  "-c",
-  "init.defaultBranch=main",
-]
-
-const GIT_ENV = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_SYSTEM: "/dev/null",
-  GIT_TERMINAL_PROMPT: "0",
-}
-
-/** Runs git in `cwd` and resolves with trimmed stdout; a non-zero exit is an actionable failure. */
-function git(cwd: string, args: readonly string[]): Effect.Effect<string, Error> {
-  return Effect.tryPromise({
-    try: async () => {
-      const proc = Bun.spawn(["git", ...GIT_FLAGS, ...args], {
-        cwd,
-        stdout: "pipe",
-        stderr: "pipe",
-        env: GIT_ENV,
-      })
-      const [stdout, stderr] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-      ])
-      const code = await proc.exited
-      if (code !== 0)
-        throw new Error(`git ${args.join(" ")} failed in ${cwd} (exit ${code}): ${stderr.trim() || stdout.trim()}`)
-      return stdout.trim()
-    },
-    catch: (cause: unknown) => (cause instanceof Error ? cause : new Error(String(cause))),
-  })
 }
 
 function agentsMd(): string {
