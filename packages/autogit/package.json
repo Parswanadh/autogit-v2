@@ -19,6 +19,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@opencode/http-recorder": "workspace:*",
     "@opencode/sdk": "workspace:*",
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
