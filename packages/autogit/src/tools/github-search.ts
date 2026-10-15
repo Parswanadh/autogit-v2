@@ -7,12 +7,12 @@
 // Permission seam: `packages/core/src/tool/plugin/websearch.ts:49-57` opens every call with
 // `permission.assert({ action, resources: [input.query], sessionID, agent, source })`. That needs
 // core's `Permission.Service`, while `packages/autogit` may only reach the public plugin API
-// (`src/index.ts:1-3`), and the plugin surface offers `list`/`get`/`reply`/`hook` but no assert
-// (`packages/plugin/src/effect/permission.ts`). Core's registry performs no execution
-// authorization either (`packages/core/src/tool/AGENTS.md`): it filters whole tool definitions
-// with `tool.options?.permission ?? name`. The `github_search` action PRD §10 grants
-// `autogit-researcher` is therefore this tool's effective name, and per-call authorization stays a
-// core-side rule rather than something the plugin re-implements.
+// (`src/index.ts:1-3`) and the plugin surface offers `list`/`get`/`reply`/`hook` with no assert
+// (`packages/plugin/src/effect/permission.ts:22`). Core's registry performs no execution
+// authorization either (`packages/core/src/tool/AGENTS.md`): it filters whole tool definitions with
+// `tool.options?.permission ?? name` (`packages/core/src/tool.ts:231`). The `github_search` action
+// PRD §10 grants `autogit-researcher` is therefore this tool's effective name, and per-call
+// authorization stays a core-side rule rather than something the plugin re-implements.
 import { Schema } from "effect"
 import { Tool } from "@opencode/schema/tool"
 
