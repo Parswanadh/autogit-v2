@@ -1,0 +1,65 @@
+{
+  "projectName": "csv-summary",
+  "summary": "A flat CLI that prints a summary row per CSV in a folder",
+  "layout": "flat",
+  "entry": {
+    "kind": "cli",
+    "command": "python main.py --input data",
+    "expectedOutput": "one summary line per CSV"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "purpose": "Overview, install, usage, tests and method sections",
+      "exports": [],
+      "importsFromProject": [],
+      "externalDeps": []
+    },
+    {
+      "path": "requirements.txt",
+      "purpose": "Declared runtime dependencies",
+      "exports": [],
+      "importsFromProject": [],
+      "externalDeps": []
+    },
+    {
+      "path": "main.py",
+      "purpose": "Entry point and summary loop",
+      "exports": [
+        {
+          "name": "main",
+          "kind": "function",
+          "signature": "() -> int",
+          "purpose": "Run the CLI"
+        }
+      ],
+      "importsFromProject": ["graph"],
+      "externalDeps": []
+    },
+    {
+      "path": "graph.py",
+      "purpose": "Column statistics helpers",
+      "exports": [
+        {
+          "name": "summarize",
+          "kind": "function",
+          "signature": "(path: str) -> dict[str, float]",
+          "purpose": "Summarize one CSV"
+        }
+      ],
+      "importsFromProject": [],
+      "externalDeps": []
+    }
+  ],
+  "algorithms": [
+    {
+      "name": "summarize",
+      "file": "graph.py",
+      "pseudocode": "read rows; for each numeric column keep count and mean; return the mapping"
+    }
+  ],
+  "dependencies": [],
+  "traceability": {
+    "REQ-2": ["graph.py"]
+  }
+}
