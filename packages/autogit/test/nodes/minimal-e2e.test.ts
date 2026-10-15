@@ -21,6 +21,7 @@ import { fakeInbox, makeFakeHost } from "../../src/host/index.js"
 import type { AutogitHost } from "../../src/host/index.js"
 import { makeSubmitTool, runStoreSubmitDeps, submitDefinitions } from "../../src/tools/submit.js"
 import type { NodeContext } from "../../src/nodes/context.js"
+import { git as gitIn } from "../../src/nodes/git.js"
 import { architectNode } from "../../src/nodes/architect.js"
 import { runIntake } from "../../src/nodes/intake.js"
 import { runPackage } from "../../src/nodes/package.js"
@@ -145,15 +146,9 @@ function stampedNode(metadata: Record<string, unknown> | undefined): string | un
   return typeof node === "string" ? node : undefined
 }
 
+/** The production hermetic git (no ambient config, no credential prompt), unwrapped for the test. */
 async function git(cwd: string, args: readonly string[]): Promise<string> {
-  const proc = Bun.spawn(
-    ["git", "-c", "user.name=AutoGIT", "-c", "user.email=autogit@localhost", "-c", "commit.gpgsign=false", ...args],
-    { cwd, stdout: "pipe", stderr: "pipe" },
-  )
-  const stdout = await new Response(proc.stdout).text()
-  const code = await proc.exited
-  if (code !== 0) throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${await new Response(proc.stderr).text()}`)
-  return stdout.trim()
+  return await Effect.runPromise(gitIn(cwd, args))
 }
 
 async function exists(filePath: string): Promise<boolean> {

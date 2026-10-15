@@ -3,7 +3,7 @@
 // (`intake`, `package`) and their tests run the same wrapper.
 import { Effect } from "effect"
 
-export const GIT_FLAGS = [
+const GIT_FLAGS = [
   "-c",
   "user.name=AutoGIT",
   "-c",
@@ -14,7 +14,7 @@ export const GIT_FLAGS = [
   "init.defaultBranch=main",
 ]
 
-export const GIT_ENV = {
+const GIT_ENV = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_SYSTEM: "/dev/null",
