@@ -19,6 +19,23 @@ const sampleItem = {
 }
 
 describe("github_search tool", () => {
+  test("permission-action-is-the-canonical-tool-name", () => {
+    const tools: unknown[] = []
+    registerGithubSearchTool(
+      { add: (tool) => tools.push(tool) },
+      {
+        fetchJson: async () => ({ status: 200, headers: new Headers(), json: { total_count: 0, items: [] } }),
+        resolveToken: async () => undefined,
+      },
+    )
+    const tool = tools[0] as { name: string; options?: { permission?: string } }
+
+    // PRD §10 grants `autogit-researcher` the `github_search` action. The plugin cannot assert
+    // permissions itself (see the permission-seam comment in src/tools/github-search.ts), so core
+    // gates the call with `tool.options?.permission ?? name`; both must resolve to that action.
+    expect(tool.options?.permission ?? tool.name).toBe("github_search")
+  })
+
   test("tool-registered-with-canonical-name", () => {
     const tools: unknown[] = []
     const deps = {

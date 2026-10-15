@@ -3,6 +3,16 @@
 // configured, and reports the results as untrusted data so downstream prompts cannot mistake
 // them for instructions. All HTTP traffic runs behind the injected `fetchJson` seam so tests can
 // use `@opencode/http-recorder` cassettes instead of the network.
+//
+// Permission seam: `packages/core/src/tool/plugin/websearch.ts:49-57` opens every call with
+// `permission.assert({ action, resources: [input.query], sessionID, agent, source })`. That needs
+// core's `Permission.Service`, while `packages/autogit` may only reach the public plugin API
+// (`src/index.ts:1-3`), and the plugin surface offers `list`/`get`/`reply`/`hook` but no assert
+// (`packages/plugin/src/effect/permission.ts`). Core's registry performs no execution
+// authorization either (`packages/core/src/tool/AGENTS.md`): it filters whole tool definitions
+// with `tool.options?.permission ?? name`. The `github_search` action PRD §10 grants
+// `autogit-researcher` is therefore this tool's effective name, and per-call authorization stays a
+// core-side rule rather than something the plugin re-implements.
 import { Schema } from "effect"
 import { Tool } from "@opencode/schema/tool"
 
