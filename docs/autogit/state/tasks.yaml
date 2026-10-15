@@ -211,7 +211,7 @@ tasks:
   - id: P1-04
     title: Run store — events.jsonl, fold, atomic snapshot, KV index
     phase: P1
-    status: review
+    status: done
     owner: autogit-lead
     branch: p1-04-run-store
     pr: "https://github.com/Parswanadh/autogit-v2/pull/15"
@@ -298,7 +298,7 @@ tasks:
   - id: P1-10.1
     title: "Nodes intake + package (fn, local)"
     phase: P1
-    status: review
+    status: done
     owner: autogit-lead
     branch: p1-10-1-nodes
     pr: "https://github.com/Parswanadh/autogit-v2/pull/19"
@@ -311,7 +311,9 @@ tasks:
   - id: P1-10.2
     title: "Nodes requirements + architect + minimal E2E"
     phase: P1
-    status: todo
+    status: in_progress
+    owner: autogit-lead
+    branch: p1-10-2-nodes
     agent: opencode
     depends_on: [P1-10.1]
     paths: ["packages/autogit/src/nodes/requirements.ts", "packages/autogit/src/nodes/architect.ts", "packages/autogit/src/agents/autogit-requirements.md", "packages/autogit/src/agents/autogit-architect.md", "packages/autogit/test/nodes/requirements*", "packages/autogit/test/nodes/architect*", "packages/autogit/test/nodes/minimal-e2e*"]
@@ -331,7 +333,7 @@ tasks:
   - id: P1-11.1
     title: "Surfaces plugin side — commands, RPC definition, status tool, agent"
     phase: P1
-    status: review
+    status: done
     owner: autogit-lead
     branch: p1-11-1-surfaces
     pr: "https://github.com/Parswanadh/autogit-v2/pull/20"
@@ -344,7 +346,9 @@ tasks:
   - id: P1-11.2
     title: "Surfaces CLI — pipeline subcommands"
     phase: P1
-    status: todo
+    status: in_progress
+    owner: autogit-lead
+    branch: p1-11-2-cli
     agent: any
     depends_on: [P1-11.1]
     paths: ["packages/cli/src/commands/handlers/pipeline/**", "packages/cli/src/commands/commands.ts"]
@@ -420,9 +424,9 @@ tasks:
   - { id: P3-15, title: "Replay E2E (record t0 cassettes once, replay in CI)", phase: P3, status: todo, agent: claude, depends_on: [P3-14, P3-16], paths: ["bench/cassettes/t0/**", ".github/workflows/replay.yml"], acceptance: ["replay job green and deterministic"], tests: ["CI job"] }
   - { id: P3-16, title: "Minimal t0 runner for the P3 exit criterion", phase: P3, status: todo, agent: opencode, depends_on: [P3-14, P3-17], paths: ["packages/autogit-bench/src/minimal/**"], acceptance: ["runs t0 live and grades hidden tests"], tests: ["dry run on reference solutions"] }
 
-  - { id: P3-17, title: "t0 dataset: manifest, hidden tests, private reference solutions", phase: P3, status: todo, agent: any, depends_on: [P1-03, P3-17.1, P3-17.2, P3-17.3], paths: ["bench/datasets/t0/**", "bench/hidden/AGB-T0-*/**", "bench/reference/AGB-T0-*/**", "bench/.gitignore"], acceptance: ["BENCHMARK_SPEC §3–§4 t0 rows", "reference solutions pass hidden tests", "hidden tests reviewed by a second model"], tests: ["validate script on t0"] }
+  - { id: P3-17, title: "t0 dataset: manifest, hidden tests, private reference solutions", phase: P3, status: in_progress, owner: autogit-lead, branch: p3-17-closeout, agent: any, depends_on: [P1-03, P3-17.1, P3-17.2, P3-17.3], paths: ["bench/datasets/t0/**", "bench/hidden/AGB-T0-*/**", "bench/reference/AGB-T0-*/**", "bench/.gitignore"], acceptance: ["BENCHMARK_SPEC §3–§4 t0 rows", "reference solutions pass hidden tests", "hidden tests reviewed by a second model"], tests: ["validate script on t0"] }
   - { id: P3-17.1, title: "t0 manifest + lock + gitignore + validate scaffold", phase: P3, status: done, owner: autogit-lead, branch: p3-17-1-t0, pr: "https://github.com/Parswanadh/autogit-v2/pull/11", agent: any, depends_on: [P1-03], paths: ["bench/datasets/t0/**", "bench/.gitignore"], acceptance: ["manifest lists AGB-T0-001..006 with contracts", "validate scaffold runs AC1+AC6"], tests: ["T0ManifestHasSixTasks", "T0GitignoreCoversPrivate"] }
-  - { id: P3-17.2, title: "t0 items 001-003 hidden + reference", phase: P3, status: review, owner: autogit-lead, branch: p3-17-2-hidden, pr: "https://github.com/Parswanadh/autogit-v2/pull/14", agent: any, depends_on: [P3-17.1], paths: ["bench/hidden/AGB-T0-001/**", "bench/hidden/AGB-T0-002/**", "bench/hidden/AGB-T0-003/**", "bench/reference/AGB-T0-001/**", "bench/reference/AGB-T0-002/**", "bench/reference/AGB-T0-003/**"], acceptance: ["refs 001-003 pass hidden 100%", "hidden rules + kill-check", "REVIEW.md recorded"], tests: ["T0ReferencePassesHidden 001-003", "T0HiddenRejectsBroken 001-003"] }
+  - { id: P3-17.2, title: "t0 items 001-003 hidden + reference", phase: P3, status: done, owner: autogit-lead, branch: p3-17-2-hidden, pr: "https://github.com/Parswanadh/autogit-v2/pull/14", agent: any, depends_on: [P3-17.1], paths: ["bench/hidden/AGB-T0-001/**", "bench/hidden/AGB-T0-002/**", "bench/hidden/AGB-T0-003/**", "bench/reference/AGB-T0-001/**", "bench/reference/AGB-T0-002/**", "bench/reference/AGB-T0-003/**"], acceptance: ["refs 001-003 pass hidden 100%", "hidden rules + kill-check", "REVIEW.md recorded"], tests: ["T0ReferencePassesHidden 001-003", "T0HiddenRejectsBroken 001-003"] }
   - { id: P3-17.3, title: "t0 items 004-006 hidden + reference", phase: P3, status: done, owner: autogit-lead, branch: p3-17-3-hidden, pr: "https://github.com/Parswanadh/autogit-v2/pull/13", agent: any, depends_on: [P3-17.1], paths: ["bench/hidden/AGB-T0-004/**", "bench/hidden/AGB-T0-005/**", "bench/hidden/AGB-T0-006/**", "bench/reference/AGB-T0-004/**", "bench/reference/AGB-T0-005/**", "bench/reference/AGB-T0-006/**"], acceptance: ["refs 004-006 pass hidden 100%", "hidden rules + kill-check", "REVIEW.md recorded"], tests: ["T0ReferencePassesHidden 004-006", "T0HiddenRejectsBroken 004-006"] }
 
   # ───────────────────────────── P4 ─────────────────────────────
