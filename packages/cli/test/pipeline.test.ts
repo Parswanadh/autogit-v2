@@ -90,8 +90,10 @@ describe("pipeline command tree", () => {
       ["pipeline", "run", "--arxiv", "2106.09685", "--topic", "agent memory"],
       ["pipeline", "run", "ship a cli", "--arxiv", "2106.09685"],
       ["pipeline", "run", "ship a cli", "--topic", "agent memory"],
-      // --since narrows a discovery search, so it cannot stand alone.
+      // --since is not carried by the RPC start input, so it is refused with or without --topic.
       ["pipeline", "run", "--since", "2024-01-01"],
+      ["pipeline", "run", "--topic", "agent memory", "--since", "2024-01-01"],
+      ["pipeline", "run", "ship a cli", "--since", "2024-01-01"],
       // The merged RPC start options carry no budget field.
       ["pipeline", "run", "ship a cli", "--budget-usd", "12.5"],
       // Choice and numeric validation belongs to the framework.

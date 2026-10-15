@@ -52,7 +52,10 @@ export function runRequest(args: Runtime.Input<typeof Commands.commands.pipeline
   if (requested.length === 0) problems.push("nothing to run: give an idea, an arXiv ID, or --topic")
   if (requested.length > 1) problems.push(`give exactly one of ${requested.join(", ")}`)
 
-  if (since !== undefined && topic === undefined) problems.push('"--since" narrows a discovery search, so it needs "--topic"')
+  // `--since` is not part of the merged pipeline RPC start input, so honoring it here would only
+  // silently drop it (the current bug). Refuse the flag outright, like `--budget-usd` above, instead.
+  if (since !== undefined)
+    problems.push('"--since" is not carried by the pipeline RPC start options; remove it from the invocation')
   // PRD §14.2 lists --budget-usd, but the merged start options carry no budget field, so accepting
   // the flag here would silently drop a cost cap. Refuse it and name the key that does cap a run.
   if (budgetUsd !== undefined)
