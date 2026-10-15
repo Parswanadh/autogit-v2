@@ -437,7 +437,7 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
               Flag.optional,
             ),
             topic: Flag.string("topic").pipe(
-              Flag.withDescription("Discovery topic to search for (implies --since for the search window)"),
+              Flag.withDescription('Discovery topic to search for; quote multi-word topics ("agent memory")'),
               Flag.optional,
             ),
             since: Flag.string("since").pipe(

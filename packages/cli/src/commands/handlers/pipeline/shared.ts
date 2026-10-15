@@ -68,9 +68,25 @@ export const resolvePipeline = Effect.fn("cli.pipeline.rpc")(function* (input: {
 })
 
 /** Every pipeline failure lands on stderr with `process.exitCode` set; stdout stays machine-readable. */
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
+
+/**
+ * A declared RPC failure travels as a typed object with a message, but the effect client reports a
+ * transport or status failure as a `ClientError` whose own message is empty: the reason, including
+ * the HTTP status, travels in its cause.
+ */
+const failureText = (error: unknown) => {
+  const message = errorMessage(error)
+  if (message !== "") return message
+  const cause = error instanceof Error ? error.cause : error
+  if (!isRecord(cause) || !isRecord(cause.reason) || !isRecord(cause.reason.response)) return String(error)
+  const status = cause.reason.response.status
+  return typeof status === "number" ? `server responded with HTTP ${status}` : String(error)
+}
+
 export const report = (error: unknown) =>
   Effect.sync(() => {
-    process.stderr.write(errorMessage(error) + EOL)
+    process.stderr.write(failureText(error) + EOL)
     process.exitCode = 1
   })
 
@@ -106,14 +122,20 @@ export const followRun = Effect.fn("cli.pipeline.follow")(function* (
   runId: string,
   onEvent: (event: { readonly runId: string; readonly type: string; readonly payload?: unknown }) => Effect.Effect<void, unknown>,
 ) {
-  const settled = yield* rpc.get({ runId }, { location })
-  if (isTerminalStatus(settled.status)) return settled
-  const events = rpc.events.subscribe("run").pipe(
-    Stream.filter((event) => event.data.runId === runId),
-    Stream.tap((event) => onEvent(event.data)),
-  )
-  yield* Effect.race(Stream.runDrain(events), untilSettled(rpc, runId))
-  return yield* rpc.get({ runId }, { location })
+  let settled = yield* rpc.get({ runId }, { location })
+  while (!isTerminalStatus(settled.status)) {
+    const events = rpc.events.subscribe("run").pipe(
+      Stream.filter((event) => event.data.runId === runId),
+      Stream.tap((event) => onEvent(event.data)),
+    )
+    // The status poll ends the follow while the event stream is drained alongside it; a stream that
+    // closes while the run is still working is re-opened on the next round, so the follow never
+    // ends early and a caller that arrives after the run ended never waits at all.
+    yield* Effect.race(Stream.runDrain(events), untilSettled(rpc, runId))
+    settled = yield* rpc.get({ runId }, { location })
+    if (!isTerminalStatus(settled.status)) yield* Effect.sleep(IDLE_MS)
+  }
+  return settled
 })
 
 // The timeline rows of PRD §15. `get` answers with the run read model verbatim, so a field that read
@@ -186,7 +208,7 @@ const Event = Schema.Struct({
 
 /** Folds one run event into a timeline line, the way `inspect --events` shows it live. */
 export function renderRunEvent(event: { readonly type: string; readonly payload?: unknown }) {
-  const decoded = Schema.decodeUnknownOption(Event)(event.payload)
+  const decoded = Schema.decodeUnknownOption(Event)(event.payload ?? {})
   if (Option.isNone(decoded)) return `  - ${event.type} · ${JSON.stringify(event.payload)}`
   const row = decoded.value
   const route = row.from !== undefined && row.to !== undefined ? `${row.from} → ${row.to}` : undefined
