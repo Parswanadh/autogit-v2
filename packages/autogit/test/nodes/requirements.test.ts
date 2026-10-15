@@ -97,6 +97,32 @@ describe("requirements checks (AC1)", () => {
     expect(issues[0]).toContain("unique")
   })
 
+  test("requirements-rejects-non-python-language", async () => {
+    // PRD §7.2 row 2's third deterministic check. `Intake.Requirements.language` is a closed
+    // schema literal, so a *decoded* payload never carries another value (see the schema test
+    // below) and this guard is the second line of defence; the value built here is the one it
+    // exists for, which is why it is cast rather than decoded.
+    const python = Schema.decodeUnknownSync(Intake.Requirements)(await fixture("valid-requirements.json"))
+    const rust = { ...python, language: "rust" } as unknown as Intake.Requirements
+
+    const issues = checkRequirements(rust)
+
+    // Exactly one actionable problem, naming the field, the offending value and the only
+    // supported one.
+    expect(issues).toHaveLength(1)
+    expect(issues[0]).toContain("language")
+    expect(issues[0]).toContain("python")
+    expect(issues[0]).toContain("rust")
+  })
+
+  test("requirements-schema-refuses-a-non-python-language", async () => {
+    // The stronger of the two boundaries: P1-03 closes `language` to python, so a rust payload is
+    // refused at the artifact schema with the field named and never reaches the node check.
+    const payload = await fixture("invalid-requirements-language.json")
+
+    expect(() => Schema.decodeUnknownSync(Intake.Requirements)(payload)).toThrow(/language/)
+  })
+
   test("requirements-node-matches-the-graph-table", () => {
     // The node module and the graph table must name the same row, agent, profile and tool.
     expect(requirementsNode).toMatchObject({
