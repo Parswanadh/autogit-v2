@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import path from "node:path"
+import { Effect } from "effect"
+import { HttpClient } from "effect/unstable/http"
+import { HttpRecorder } from "@opencode/http-recorder"
 import { Schema } from "effect"
 import { Tool } from "@opencode/schema/tool"
 import {
@@ -8,6 +12,43 @@ import {
 } from "../../src/tools/github-search.js"
 
 const context = { sessionID: "ses_test", messageID: "msg_test" } as const
+
+const recordingsDirectory = path.resolve(import.meta.dir, "../fixtures/recordings")
+
+/**
+ * The REST `fetchJson` wiring a production client uses, served by the recorder's replay layer: the
+ * committed cassette answers instead of GitHub, and nothing in the test touches the network. The
+ * layer is scoped per request because the recorder consumes each recorded interaction once, so a
+ * second identical call needs a second build. The redaction options mirror the recording policy,
+ * so a cassette can never be written with a credential in it.
+ */
+function cassetteFetch(cassette: string) {
+  return (url: string, headers: Record<string, string>) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* HttpClient.HttpClient
+        const response = yield* client.get(url, { headers })
+        return {
+          status: response.status,
+          // Effect's header map is a lowercase record, so it converts straight into a web Headers.
+          headers: new Headers(Object.entries(response.headers)),
+          json: yield* response.json,
+        }
+      }).pipe(
+        Effect.orDie,
+        Effect.provide(
+          HttpRecorder.layerFetch(cassette, {
+            directory: recordingsDirectory,
+            redact: {
+              headers: ["authorization", "x-api-key"],
+              allowRequestHeaders: ["user-agent", "x-github-api-version"],
+              jsonFields: ["access_token", "refresh_token", "token"],
+            },
+          }),
+        ),
+      ),
+    )
+}
 
 const sampleItem = {
   full_name: "acme/rate-limiter",
@@ -257,14 +298,20 @@ describe("github_search tool", () => {
   })
 
   test("cassette-replay-deterministic", async () => {
-    const fetchJson = async () => ({
-      status: 200,
-      headers: new Headers(),
-      json: { total_count: 1, items: [sampleItem] },
-    })
-    const tool = makeGithubSearchTool({ fetchJson, resolveToken: async () => undefined })
-    const a = await tool.execute({ query: "rate limiter" }, context)
-    const b = await tool.execute({ query: "rate limiter" }, context)
-    expect(b).toEqual(a)
+    const cassette = "github-search/repos-basic"
+    // CI forces replay mode: a missing cassette fails here instead of reaching api.github.com, so
+    // guarding the committed fixture is the guard the recorder relies on.
+    expect(HttpRecorder.hasCassetteSync(cassette, { directory: recordingsDirectory })).toBe(true)
+
+    const tool = makeGithubSearchTool({ fetchJson: cassetteFetch(cassette), resolveToken: async () => undefined })
+    const first = await tool.execute({ query: "rate limiter" }, context)
+    const second = await tool.execute({ query: "rate limiter" }, context)
+
+    expect(second).toEqual(first)
+    expect(first.kind).toBe("repositories")
+    expect(first.totalCount).toBe(2)
+    expect(first.results.map((result) => result.fullName)).toEqual(["acme/rate-limiter", "acme/other"])
+    expect(first.results.map((result) => result.stars)).toEqual([42, 7])
+    expect(first.untrusted).toBe(true)
   })
 })
