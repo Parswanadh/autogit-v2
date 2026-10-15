@@ -5,9 +5,11 @@ import { Rpc } from "@opencode/schema"
 import { Schema } from "effect"
 
 // Declared failures travel as typed RPC errors instead of handler defects, so a caller can tell
-// "no such run" from "this run already ended" without parsing a message.
+// "no such run" from "this run already ended" and from "no run slot is free" without parsing a
+// message.
 const RunNotFound = Schema.Struct({ runId: Schema.String })
 const RunNotActive = Schema.Struct({ runId: Schema.String, status: Schema.String })
+const ConcurrencyReached = Schema.Struct({ maxConcurrentRuns: Schema.Int, active: Schema.Array(Schema.String) })
 
 const RunIdInput = Schema.Struct({ runId: Schema.String })
 const RunStatusOutput = Schema.Struct({ runId: Schema.String, status: Schema.String })
@@ -33,6 +35,7 @@ export const AutogitRpc = Rpc.define({
         ),
       }),
       output: Schema.Struct({ runId: Schema.String, runSessionID: Schema.String }),
+      errors: { concurrency_reached: ConcurrencyReached },
     },
     get: {
       input: RunIdInput,

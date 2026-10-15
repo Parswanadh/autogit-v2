@@ -68,9 +68,9 @@ export interface RunService {
   subscribeRun(runId: string, emit: (event: RunEvent) => void): () => void
 }
 
-// The port's failure vocabulary. The supervisor raises its own UnknownRun/RunNotActive tagged
-// errors, so the real adapter translates between the two vocabularies instead of coupling the
-// surface to the engine.
+// The port's failure vocabulary. The supervisor raises its own UnknownRun/RunNotActive/
+// ConcurrencyReached tagged errors, so the real adapter translates between the two vocabularies
+// instead of coupling the surface to the engine.
 export class RunNotFound extends Data.TaggedError("AutogitSurface.RunNotFound")<{
   readonly runId: string
   readonly message: string
@@ -82,16 +82,25 @@ export class RunNotActive extends Data.TaggedError("AutogitSurface.RunNotActive"
   readonly message: string
 }> {}
 
-const isRunFailure = (cause: unknown): cause is RunNotFound | RunNotActive =>
-  cause instanceof RunNotFound || cause instanceof RunNotActive
+/** `concurrency.runs` (PRD §6.5.6) is reached: the launch carries the active run IDs. */
+export class RunConcurrencyReached extends Data.TaggedError("AutogitSurface.RunConcurrencyReached")<{
+  readonly maxConcurrentRuns: number
+  readonly active: readonly string[]
+  readonly message: string
+}> {}
+
+export type RunFailure = RunNotFound | RunNotActive | RunConcurrencyReached
+
+const isRunFailure = (cause: unknown): cause is RunFailure =>
+  cause instanceof RunNotFound || cause instanceof RunNotActive || cause instanceof RunConcurrencyReached
 
 /**
- * Runs one port call. The port declares exactly two failures; any other rejection is a defect in
+ * Runs one port call. The port declares exactly three failures; any other rejection is a defect in
  * the wiring, so it dies and the host surfaces it as `rpc.internal` rather than a typed RPC error.
  */
-const runCall = <A>(run: () => Promise<A>): Effect.Effect<A, RunNotFound | RunNotActive> =>
+const runCall = <A>(run: () => Promise<A>): Effect.Effect<A, RunFailure> =>
   Effect.tryPromise({ try: run, catch: (cause) => cause }).pipe(
-    Effect.catch((cause): Effect.Effect<never, RunNotFound | RunNotActive> =>
+    Effect.catch((cause): Effect.Effect<never, RunFailure> =>
       isRunFailure(cause) ? Effect.fail(cause) : Effect.die(cause),
     ),
   )
@@ -99,13 +108,21 @@ const runCall = <A>(run: () => Promise<A>): Effect.Effect<A, RunNotFound | RunNo
 /** The three control methods declare the same failures, so one call-context type serves them all. */
 type ControlMethod = (typeof AutogitRpc.methods)["pause"]
 
+/**
+ * Maps a port failure onto the failure the control methods declare. A control call never exceeds
+ * `concurrency.runs` — it acts on a run that already exists — so the third failure is a wiring
+ * defect there and dies instead of reaching the caller as a typed error.
+ */
 const failRun = (
   call: RpcCallContext<ControlMethod>,
-  error: RunNotFound | RunNotActive,
-): Effect.Effect<never, Rpc.HandlerError<ControlMethod>> =>
-  error instanceof RunNotFound
-    ? Effect.fail(call.error("run_not_found", error.message, { runId: error.runId }))
-    : Effect.fail(call.error("run_not_active", error.message, { runId: error.runId, status: error.status }))
+  error: RunFailure,
+): Effect.Effect<never, Rpc.HandlerError<ControlMethod>> => {
+  if (error instanceof RunNotFound)
+    return Effect.fail(call.error("run_not_found", error.message, { runId: error.runId }))
+  if (error instanceof RunNotActive)
+    return Effect.fail(call.error("run_not_active", error.message, { runId: error.runId, status: error.status }))
+  return Effect.die(error)
+}
 
 /**
  * Registers the AutoGIT RPC contract with handlers that delegate to `service`. Run events reach
@@ -149,9 +166,21 @@ export function registerAutogitRpc(
       )
 
     const registration = yield* ctx.rpc.register(AutogitRpc, {
-      start: (input) =>
+      start: (input, call) =>
         Effect.gen(function* () {
-          const started = yield* runCall(() => service.start(input.input, input.options)).pipe(Effect.orDie)
+          const started = yield* runCall(() => service.start(input.input, input.options)).pipe(
+            Effect.catchTag("AutogitSurface.RunConcurrencyReached", (error) =>
+              Effect.fail(
+                call.error("concurrency_reached", error.message, {
+                  maxConcurrentRuns: error.maxConcurrentRuns,
+                  active: error.active,
+                }),
+              ),
+            ),
+            // A start reads no run, so the two run-scoped failures cannot reach it.
+            Effect.catchTag("AutogitSurface.RunNotFound", Effect.die),
+            Effect.catchTag("AutogitSurface.RunNotActive", Effect.die),
+          )
           yield* bridgeRunEvents(started.runId)
           return started
         }),
@@ -163,6 +192,8 @@ export function registerAutogitRpc(
           // A read of a run that ended is answered with its terminal status, so the active-only
           // failure cannot reach `get`; if the port ever raises it here, that is a wiring defect.
           Effect.catchTag("AutogitSurface.RunNotActive", Effect.die),
+          // `get` never starts a run, so it never meets the concurrency failure either.
+          Effect.catchTag("AutogitSurface.RunConcurrencyReached", Effect.die),
         ),
       list: () => runCall(() => service.list()).pipe(Effect.orDie),
       resume: (input, call) =>
