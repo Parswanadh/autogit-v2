@@ -33,6 +33,14 @@ function capture() {
     },
   }
   const context = host({
+    // The engine adapter is built at activation and resumes the runs the index reports as running,
+    // so the capture answers storage the way a real location does: an empty index.
+    storage: {
+      get: () => Effect.succeed(undefined),
+      set: () => Effect.void,
+      remove: () => Effect.void,
+      scan: () => Effect.succeed({ entries: [] }),
+    },
     tool: {
       transform: (callback) => Effect.sync(() => (callback(toolEditor), { dispose: Effect.void })),
       reload: () => Effect.void,

@@ -20,6 +20,14 @@ function capturePlugin() {
   const agents: Agent.Info[] = []
   const rpc: Array<{ id: string; methods: readonly string[]; events: readonly string[] }> = []
   const context = host({
+    // The engine adapter is built at activation and resumes what the index reports as running, so
+    // the capture answers storage the way a real location does: an empty index.
+    storage: {
+      get: () => Effect.succeed(undefined),
+      set: () => Effect.void,
+      remove: () => Effect.void,
+      scan: () => Effect.succeed({ entries: [] }),
+    },
     tool: {
       transform: (callback) =>
         Effect.sync(() => {

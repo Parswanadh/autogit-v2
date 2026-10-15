@@ -1,19 +1,25 @@
 // AutoGIT pipeline plugin (docs/autogit/PRD.md §6). Loaded by core as an internal plugin, like the
 // browser plugin (docs/autogit/adr/0001-plugin-loading.md). It may depend only on the public plugin API,
 // never on @opencode/core, so core can import it without a cycle.
+import os from "node:os"
+import path from "node:path"
 import { Plugin } from "@opencode/plugin/effect"
 import { Effect, Option, Schema } from "effect"
 import { Agent } from "@opencode/schema/agent"
 import { ConfigAgent } from "@opencode/schema/config/agent"
+import { Model } from "@opencode/schema/model"
 // The one module read from core by path: the Markdown/frontmatter loader the config-agent plugin
 // uses (PRD §10). It is a leaf (its own import is the YAML parser), so importing it keeps core out
 // of this package's module graph instead of creating a cycle.
 import { ConfigMarkdown } from "../../core/src/config/markdown.js"
 import type { AgentEditor } from "@opencode/plugin/effect/agent"
 import { registerAutogitCommands } from "./surface/commands.js"
+import { makeEngineRunService } from "./surface/rpc.js"
 import { registerAutogitRpc } from "./surface/rpc.js"
-import type { RunService } from "./surface/rpc.js"
 import { makeAutogitStatusTool } from "./tools/autogit-status.js"
+import { makeCtxHost } from "./host/ctx-host.js"
+import { PipelineDefaults } from "./config/schema.js"
+import { resolvePipelineConfig } from "./config/resolve.js"
 
 export const id = "autogit.pipeline"
 export const version = "0.0.0"
@@ -46,41 +52,77 @@ export default Plugin.define({
               .pipe(Effect.asVoid),
         }),
       )
-      // The pipeline surfaces (PRD §14) run over one RunService port. The engine adapter lands with
-      // the plugin wiring task; until then the port answers every call actionably instead of
-      // registering surfaces that hang.
-      const runService = unwiredRunService()
+      // The pipeline surfaces (PRD §14) run over one RunService port, implemented by the engine
+      // adapter over the merged supervisor, run store and nodes.
+      const config = yield* loadPipelineConfig
+      const engine = makeEngineRunService({
+        host: makeCtxHost(ctx),
+        baseDir: config.output.runsDir ?? defaultRunsDir(),
+        runSessionModel: () =>
+          ctx.model.default().pipe(
+            // The run session belongs to the user's session space (PRD §6.4), so it carries the
+            // location's default model: it never runs a model of its own.
+            Effect.map((result) =>
+              result.data === undefined ? undefined : Model.Ref.make({ providerID: result.data.providerID, id: result.data.id }),
+            ),
+            Effect.orDie,
+          ),
+        config,
+      })
+      // PRD §6.5.5: the runs a previous process left `running` are continued when the plugin
+      // activates. A failure here is a diagnostic, never a reason to keep the surfaces from
+      // registering: a run directory the engine cannot read fails that run, not the plugin.
+      yield* Effect.forkDetach(
+        engine.resumeAll().pipe(
+          Effect.tap((runIds) =>
+            runIds.length === 0
+              ? Effect.void
+              : Effect.logInfo("autogit: resumed the runs the index reports as running", { runIds }),
+          ),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("autogit: could not resume the runs the index reports as running", { cause }),
+          ),
+        ),
+      )
       // A registration failure is a defect: a half-registered plugin is worse than a loud one.
-      yield* registerAutogitRpc(ctx, runService).pipe(Effect.orDie)
-      yield* ctx.command.transform((editor) => registerAutogitCommands(editor, ctx.session, runService))
-      yield* ctx.tool.transform((editor) => editor.add(makeAutogitStatusTool(runService)))
+      yield* registerAutogitRpc(ctx, engine.service).pipe(Effect.orDie)
+      yield* ctx.command.transform((editor) => registerAutogitCommands(editor, ctx.session, engine.service))
+      yield* ctx.tool.transform((editor) => editor.add(makeAutogitStatusTool(engine.service)))
       const agent = yield* Effect.promise(loadBundledAutogitAgent)
       yield* ctx.agent.transform((editor) => registerAutogitAgent(editor, agent))
     }),
 })
 
 /**
- * A RunService that answers every call with the same actionable failure. Replacing this with the
- * supervisor adapter is the engine wiring task's one-line change; until then a caller learns the
- * pipeline engine is not attached instead of waiting on a run that never starts.
+ * PRD §12/§13 config resolution. A layer that cannot be read is a diagnostic, and an unresolvable
+ * config falls back to the PRD §13 defaults: a plugin that refuses to activate over a config typo
+ * would take every surface with it.
  */
-function unwiredRunService(): RunService {
-  const unwired = (operation: string) =>
-    Promise.reject(
-      new Error(
-        `the AutoGIT pipeline engine is not attached to this plugin build, so "${operation}" cannot run yet`,
-      ),
-    )
-  return {
-    start: () => unwired("autogit"),
-    get: (runId) => unwired(`autogit-status ${runId}`),
-    list: () => unwired("autogit-status"),
-    resume: (runId) => unwired(`autogit-resume ${runId}`),
-    pause: (runId) => unwired(`autogit-pause ${runId}`),
-    cancel: (runId) => unwired(`autogit-cancel ${runId}`),
-    // No run can start, so no bridge can ever fire; every other call explains itself.
-    subscribeRun: () => () => {},
-  }
+const loadPipelineConfig = Effect.gen(function* () {
+  const resolved = yield* Effect.try({
+    try: () => resolvePipelineConfig(),
+    catch: (cause: unknown) => (cause instanceof Error ? cause : new Error(String(cause))),
+  }).pipe(
+    Effect.tapError((cause) =>
+      Effect.logWarning("autogit: the pipeline config could not be resolved; PRD §13 defaults apply", {
+        message: cause.message,
+      }),
+    ),
+    Effect.orElseSucceed(() => ({ config: PipelineDefaults, diagnostics: [] })),
+  )
+  for (const diagnostic of resolved.diagnostics)
+    yield* Effect.logWarning("autogit: a pipeline config layer was skipped", { ...diagnostic })
+  return resolved.config
+})
+
+/**
+ * PRD §13 `output.runsDir`, when set; otherwise AutoGIT's own data directory. The plugin has no
+ * handle on opencode's data directory (PRD §6.6 keeps the engine on the AutogitHost surface), so the
+ * runs live under the app data directory this product owns.
+ */
+function defaultRunsDir(): string {
+  const base = process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share")
+  return path.join(base, "autogit", "runs")
 }
 
 const AUTOGIT_AGENT_FILE = new URL("./agents/autogit.md", import.meta.url)
