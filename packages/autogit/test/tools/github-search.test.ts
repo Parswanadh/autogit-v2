@@ -178,7 +178,16 @@ describe("github_search tool", () => {
 
   test("gh-backend-parses-api-output", async () => {
     const runGhApi = async () =>
-      JSON.stringify([{ fullName: "acme/gh", url: "https://github.com/acme/gh", description: "via gh", stars: 9, language: "Go", updatedAt: "2026-02-02T00:00:00Z" }])
+      JSON.stringify([
+        {
+          fullName: "acme/gh",
+          url: "https://github.com/acme/gh",
+          description: "via gh",
+          stargazersCount: 9,
+          language: "Go",
+          updatedAt: "2026-02-02T00:00:00Z",
+        },
+      ])
     const tool = makeGithubSearchTool({
       fetchJson: async () => ({ status: 200, headers: new Headers(), json: {} }),
       resolveToken: async () => undefined,

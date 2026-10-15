@@ -75,7 +75,12 @@ function makeRepo(item: unknown): NormalizedRepo {
   if (fullName === undefined) throw new Tool.Error({ message: "GitHub search response missing field \"full_name\"" })
   if (url === undefined) throw new Tool.Error({ message: "GitHub search response missing field \"html_url\"" })
   if (updatedAt === undefined) throw new Tool.Error({ message: "GitHub search response missing field \"updated_at\"" })
-  const stars = numberField(source, "stars") ?? numberField(source, "stargazers_count")
+  // `gh search repos --json` reports the star count as `stargazersCount`, while the REST
+  // `/search/repositories` payload uses `stargazers_count`; both map onto `stars`.
+  const stars =
+    numberField(source, "stars") ??
+    numberField(source, "stargazers_count") ??
+    numberField(source, "stargazersCount")
   if (stars === undefined) throw new Tool.Error({ message: "GitHub search response missing field \"stargazers_count\"" })
   return {
     fullName,
