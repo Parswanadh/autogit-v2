@@ -1,0 +1,10 @@
+{
+  "arxivId": "2106.09685",
+  "version": "v2",
+  "title": "AutoGIT intake fixture for arXiv 2106.09685",
+  "authors": ["Ada Lovelace", "Alan Turing"],
+  "abstract": "Recorded-shape arXiv metadata fixture. The real arxiv_fetch tool lands with P2-01 and replaces this recording with live metadata.",
+  "categories": ["cs.LG", "cs.CL"],
+  "published": "2021-06-17",
+  "pdfUrl": "https://arxiv.org/pdf/2106.09685v2"
+}
