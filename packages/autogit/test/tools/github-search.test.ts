@@ -314,4 +314,20 @@ describe("github_search tool", () => {
     expect(first.results.map((result) => result.stars)).toEqual([42, 7])
     expect(first.untrusted).toBe(true)
   })
+
+  test("cassette-replays-authenticated-request-with-redacted-credential", async () => {
+    const cassette = "github-search/repos-authenticated"
+    expect(HttpRecorder.hasCassetteSync(cassette, { directory: recordingsDirectory })).toBe(true)
+    const token = "ghp_supersecrettokenvalue"
+
+    // The recorder redacts `authorization` on both sides, so the request carrying the live token
+    // still matches the cassette recorded with `[REDACTED]` in its place.
+    const tool = makeGithubSearchTool({ fetchJson: cassetteFetch(cassette), resolveToken: async () => token })
+    const result = await tool.execute({ query: "rate limiter" }, context)
+
+    expect(result.results.map((entry) => entry.fullName)).toEqual(["acme/token-search"])
+    const recorded = await Bun.file(`${recordingsDirectory}/${cassette}.json`).text()
+    expect(recorded).toContain('"authorization": "[REDACTED]"')
+    expect(recorded.includes(token)).toBe(false)
+  })
 })
