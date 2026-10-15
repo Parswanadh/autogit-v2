@@ -18,12 +18,7 @@ const exportEntry = {
   value: { type: "key", key: "old-path-sentinel" },
 }
 
-let home = ""
-let dataDir = ""
-let server: ReturnType<typeof Bun.serve>
-const created: Array<Record<string, unknown>> = []
-
-/** The `auth export` entry, as the fork's credential table receives it (`active` becomes `activate`). */
+/** The `auth export` entry as the fork's credential table receives it (`active` becomes `activate`). */
 const expectedCreate = {
   id: exportEntry.id,
   integrationID: exportEntry.integrationID,
@@ -31,6 +26,11 @@ const expectedCreate = {
   value: exportEntry.value,
   activate: true,
 }
+
+let home = ""
+let dataDir = ""
+let server: ReturnType<typeof Bun.serve>
+const created: Array<Record<string, unknown>> = []
 
 function status() {
   return Response.json({ version: OPENCODE_VERSION, pid: process.pid, urls: [], paths: { tmp: "/tmp/opencode" } })
@@ -60,6 +60,15 @@ async function cli(args: string[], stdin?: string) {
     child.exited,
   ])
   return { stdout, stderr, exitCode }
+}
+
+/** Every file under a decoy opencode tree, so a write next to the source file cannot hide. */
+async function tree(dir: string): Promise<string[]> {
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
+  const nested = await Promise.all(
+    entries.map((entry) => (entry.isDirectory() ? tree(path.join(dir, entry.name)) : Promise.resolve([path.join(dir, entry.name)]))),
+  )
+  return nested.flat()
 }
 
 beforeAll(async () => {
@@ -131,4 +140,52 @@ describe("auth import --from-opencode wiring", () => {
       await fs.rm(opencodeDir, { recursive: true, force: true })
     }
   }, 30_000)
+
+  test("AuthImportFromOpencodeKeepsTheOpencodeTreeReadOnly", async () => {
+    // The read-only posture has to survive the wiring, so this drives the real CLI against a decoy
+    // opencode tree whose database cannot even be opened and whose directory cannot be written to.
+    const opencodeDir = path.join(dataDir, "opencode")
+    await fs.mkdir(opencodeDir, { recursive: true })
+    const source = path.join(opencodeDir, "auth.json")
+    const decoyDB = path.join(opencodeDir, "opencode.db")
+    await fs.writeFile(
+      source,
+      JSON.stringify({
+        openai: { type: "api", key: "sk-sentinel" },
+        anthropic: { type: "oauth", refresh: "r-sentinel-refresh", access: "a-sentinel-access", expires: 9999999999999 },
+        broken: "not-an-object",
+      }),
+    )
+    await fs.writeFile(decoyDB, "owner opencode data")
+    const dbHash = createHash("sha256").update(await fs.readFile(decoyDB)).digest("hex")
+    const secrets = ["sk-sentinel", "r-sentinel-refresh", "a-sentinel-access"]
+    created.length = 0
+
+    try {
+      // The decoy database loses its read bit, so a successful import proves it was never opened.
+      await fs.chmod(decoyDB, 0o000)
+      // The directory loses its write bit, so any create next to the source would fail loudly.
+      await fs.chmod(opencodeDir, 0o500)
+      const before = await tree(opencodeDir)
+      const result = await cli(["auth", "import", "--from-opencode", "--server", server.url.toString()], "y\ny\n")
+
+      expect(result.exitCode, result.stdout + result.stderr).toBe(0)
+      expect(result.stderr.trim().split("\n").at(-1)).toBe(`Imported 2 credentials`)
+      expect(result.stderr).toContain("Skipped broken:")
+      expect(created.map((credential) => credential.integrationID)).toEqual(["openai", "anthropic"])
+      expect(created.map((credential) => credential.label)).toEqual(["API key", "OAuth"])
+      // Provider IDs on stdout, and no credential value anywhere in the output.
+      expect(result.stdout).toContain("openai")
+      expect(result.stdout).toContain("anthropic")
+      for (const secret of secrets) expect(result.stdout + result.stderr).not.toContain(secret)
+      // The child has exited: restore the decoy's modes so its copy can be verified.
+      await fs.chmod(decoyDB, 0o644)
+      await fs.chmod(opencodeDir, 0o755)
+      expect(createHash("sha256").update(await fs.readFile(decoyDB)).digest("hex")).toBe(dbHash)
+      expect(await tree(opencodeDir)).toEqual(before)
+    } finally {
+      await fs.chmod(opencodeDir, 0o755).catch(() => {})
+      await fs.rm(opencodeDir, { recursive: true, force: true })
+    }
+  }, 60_000)
 })
