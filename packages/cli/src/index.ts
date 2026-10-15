@@ -63,6 +63,16 @@ const Handlers = Runtime.handlers(Commands, {
   run: () => import("./commands/handlers/run"),
   pair: () => import("./commands/handlers/pair"),
   reload: () => import("./commands/handlers/reload"),
+  pipeline: {
+    run: () => import("./commands/handlers/pipeline/run"),
+    list: () => import("./commands/handlers/pipeline/list"),
+    status: () => import("./commands/handlers/pipeline/status"),
+    inspect: () => import("./commands/handlers/pipeline/inspect"),
+    cancel: () => import("./commands/handlers/pipeline/cancel"),
+    resume: () => import("./commands/handlers/pipeline/resume"),
+    pause: () => import("./commands/handlers/pipeline/pause"),
+    config: () => import("./commands/handlers/pipeline/config"),
+  },
   session: {
     list: () => import("./commands/handlers/session/list"),
     delete: () => import("./commands/handlers/session/delete"),
