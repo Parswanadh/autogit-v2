@@ -14,14 +14,13 @@ import handler from "../../src/commands/handlers/auth/import-opencode"
 const server = Bun.argv[2]
 if (!server) throw new Error("usage: import-opencode-run.ts <server url>")
 
-// The flag lives in commands.ts (lead grant); the fixture passes the input the way the CLI will once
-// it is registered, so the cast here is the only place that knows the flag is not in the spec yet.
+// The flag is registered in commands.ts, so the fixture passes the input exactly as the CLI does.
 const input = {
   server: Option.some(server),
   standalone: false,
   file: Option.none(),
   fromOpencode: true,
-} as Parameters<typeof handler>[0]
+}
 
 handler(input).pipe(
   Effect.provide(Config.layer),

@@ -203,6 +203,10 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
               Argument.withDescription("JSON file to import (reads stdin when omitted)"),
               Argument.optional,
             ),
+            fromOpencode: Flag.boolean("from-opencode").pipe(
+              Flag.withDescription("Copy selected providers from the local opencode install (read-only)"),
+              Flag.withDefault(false),
+            ),
           },
         }),
         Spec.make("switch", {

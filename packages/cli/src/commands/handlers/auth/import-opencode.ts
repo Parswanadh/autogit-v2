@@ -10,7 +10,6 @@ import { roots } from "@opencode/util/global-roots"
 import { Effect, Option, Schema } from "effect"
 import { Commands } from "../../commands"
 import { Runtime } from "../../../framework/runtime"
-import type { Input } from "../../../framework/runtime"
 import { errorMessage } from "../../../util/error"
 import { prompt } from "../../../ui/prompt"
 import { readStdin } from "../../../util/io"
@@ -215,23 +214,11 @@ const confirmEach = Effect.fn("cli.auth.import.opencode.confirm")(function* (ent
   return entries.filter((_, index) => answers[index] === "y" || answers[index] === "yes").map((entry) => entry.integrationID)
 })
 
-/** The `--from-opencode` flag, read once at the boundary that owns the CLI input. */
-function fromOpencode(input: object) {
-  return (input as { readonly fromOpencode?: unknown }).fromOpencode === true
-}
-
-/**
- * The `auth import` input plus the `--from-opencode` flag. commands.ts registers the flag (lead
- * grant); until it does the property is simply absent and this handler serves the export-file
- * import unchanged.
- */
-type ImportInput = Input<typeof Commands.commands.auth.commands.import> & { readonly fromOpencode?: boolean }
-
 export default Runtime.handler(
   Commands.commands.auth.commands.import,
   Effect.fn("cli.auth.import")(
-    function* (input: ImportInput) {
-      if (!fromOpencode(input)) return yield* importExport(input)
+    function* (input) {
+      if (!input.fromOpencode) return yield* importExport(input)
       return yield* importFromOpencode({ server: Option.getOrUndefined(input.server), standalone: input.standalone })
     },
     Effect.catch((error) =>

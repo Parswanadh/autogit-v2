@@ -36,7 +36,7 @@ const Handlers = Runtime.handlers(Commands, {
     login: () => import("./commands/handlers/auth/login"),
     logout: () => import("./commands/handlers/auth/logout"),
     export: () => import("./commands/handlers/auth/export"),
-    import: () => import("./commands/handlers/auth/import"),
+    import: () => import("./commands/handlers/auth/import-opencode"),
     switch: () => import("./commands/handlers/auth/switch"),
   },
   debug: {
