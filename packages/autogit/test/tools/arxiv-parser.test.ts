@@ -34,4 +34,40 @@ describe("parseAtomFeed", () => {
     const entries = parseAtomFeed(two)
     expect(entries.map((e) => e.arxivId)).not.toContain("not-an-arxiv-id")
   })
+
+  test("decodes XML entities in titles, abstracts and author names", () => {
+    const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+      <id>http://arxiv.org/abs/2106.09685v1</id>
+      <title>Attention &amp; &lt;scaling&gt; &#65;</title>
+      <summary>Tokens &#x2014; 100&percnt; of them</summary>
+      <author><name>Hu &amp; Shen</name></author>
+      <category term="cs.LG"/>
+      <published>2021-06-18T00:00:00Z</published>
+    </entry></feed>`
+
+    const [entry] = parseAtomFeed(xml)
+
+    expect(entry?.title).toBe("Attention & <scaling> A")
+    expect(entry?.abstract).toBe("Tokens — 100&percnt; of them")
+    expect(entry?.authors).toEqual(["Hu & Shen"])
+  })
+
+  test("skips entries that cannot satisfy the metadata schema", () => {
+    const xml = `<feed xmlns="http://www.w3.org/2005/Atom">
+      <entry>
+        <id>http://arxiv.org/abs/2106.09685v1</id>
+        <title>No Abstract</title>
+        <summary>   </summary>
+        <published>2021-06-18T00:00:00Z</published>
+      </entry>
+      <entry>
+        <id>http://arxiv.org/abs/2106.09685v2</id>
+        <title>Real Paper</title>
+        <summary>Real abstract.</summary>
+        <published>2021-06-18T00:00:00Z</published>
+      </entry>
+    </feed>`
+
+    expect(parseAtomFeed(xml).map((entry) => entry.arxivId)).toEqual(["2106.09685"])
+  })
 })
