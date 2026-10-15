@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { stat } from "node:fs/promises"
 import { Effect } from "effect"
 import { tmpdir } from "../../../core/test/fixture/tmpdir"
 import {
@@ -88,7 +89,8 @@ describe("workspace git repository", () => {
     expect(initial).toMatch(/^[0-9a-f]{40}$/)
     expect(await run(isGitRepo(dir))).toBe(true)
     expect(await run(statusPorcelain(dir))).toBe("")
-    expect(await Bun.file(`${dir}/.git`).exists()).toBe(true)
+    expect(await Bun.file(`${dir}/AGENTS.md`).exists()).toBe(true)
+    expect((await stat(`${dir}/.git`)).isDirectory()).toBe(true)
     // P4-03's template lines land verbatim, and AGENTS.md carries the generated-project rules.
     expect(await Bun.file(`${dir}/.gitignore`).text()).toBe(GITIGNORE_TEMPLATE)
     GITIGNORE_LINES.forEach((line) => expect(GITIGNORE_TEMPLATE).toContain(line))

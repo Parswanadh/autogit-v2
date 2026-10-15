@@ -170,9 +170,26 @@ const unimplemented =
   (dir: string): Effect.Effect<never, WorkspaceError> =>
     Effect.failSync(() => new WorkspaceError({ reason, dir, detail: `${reason} is not implemented yet` }))
 
-export const headSha: (dir: string) => Effect.Effect<string, WorkspaceError> = unimplemented("headSha")
-export const statusPorcelain: (dir: string) => Effect.Effect<string, WorkspaceError> = unimplemented("statusPorcelain")
-export const isGitRepo: (dir: string) => Effect.Effect<boolean, WorkspaceError> = unimplemented("isGitRepo")
+/** The workspace's HEAD, or a WorkspaceError on an empty repository. */
+export function headSha(dir: string): Effect.Effect<string, WorkspaceError> {
+  return runGit(dir, ["rev-parse", "--verify", "HEAD"], "headSha").pipe(Effect.map((outcome) => outcome.stdout.trim()))
+}
+
+/** `git status --porcelain` output; an empty string is a clean tree. */
+export function statusPorcelain(dir: string): Effect.Effect<string, WorkspaceError> {
+  return runGit(dir, ["status", "--porcelain"], "statusPorcelain").pipe(Effect.map((outcome) => outcome.stdout.trim()))
+}
+
+/**
+ * Whether `dir` is inside a git work tree. A directory that is not a repository is a plain `false`,
+ * not a failure — callers adopt a half-created workspace before deciding to initialise it.
+ */
+export function isGitRepo(dir: string): Effect.Effect<boolean, WorkspaceError> {
+  return Effect.tryPromise({
+    try: () => spawnGit(dir, ["rev-parse", "--git-dir"]),
+    catch: (cause: unknown) => new WorkspaceError({ reason: "isGitRepo", dir, detail: String(cause) }),
+  }).pipe(Effect.map((outcome) => outcome.code === 0))
+}
 export const commitWorkspace: (input: CommitWorkspaceInput) => Effect.Effect<
   { sha: string; committed: boolean },
   WorkspaceError
