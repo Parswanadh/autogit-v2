@@ -2,9 +2,13 @@
 // browser plugin (docs/autogit/adr/0001-plugin-loading.md). It may depend only on the public plugin API,
 // never on @opencode/core, so core can import it without a cycle.
 import { Plugin } from "@opencode/plugin/effect"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { Agent } from "@opencode/schema/agent"
 import { ConfigAgent } from "@opencode/schema/config/agent"
+// The one module read from core by path: the Markdown/frontmatter loader the config-agent plugin
+// uses (PRD §10). It is a leaf (its own import is the YAML parser), so importing it keeps core out
+// of this package's module graph instead of creating a cycle.
+import { ConfigMarkdown } from "../../core/src/config/markdown.js"
 import type { AgentEditor } from "@opencode/plugin/effect/agent"
 import { registerAutogitCommands } from "./surface/commands.js"
 import { registerAutogitRpc } from "./surface/rpc.js"
@@ -81,7 +85,8 @@ function unwiredRunService(): RunService {
 
 const AUTOGIT_AGENT_FILE = new URL("./agents/autogit.md", import.meta.url)
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/
+/** A bundled agent file opens with a frontmatter fence; the loader reads the block itself. */
+const FRONTMATTER = /^---\r?\n/
 
 export interface BundledAutogitAgent {
   readonly id: string
@@ -89,20 +94,30 @@ export interface BundledAutogitAgent {
 }
 
 /**
- * Parses the bundled agent file the way the config-agent loader does: frontmatter block plus the
- * trimmed body as the system prompt. The block is JSON — a YAML flow mapping the real loader also
- * reads — so the plugin decodes it with `ConfigAgent.Info` and no YAML dependency.
+ * Parses a bundled agent file the way the config-agent loader does: frontmatter block plus the
+ * trimmed body as the system prompt (`packages/core/src/config/plugin/agent.ts`, through
+ * `ConfigMarkdown.parseOption`). The plugin may not depend on `@opencode/core`, so the loader is
+ * imported by path — exactly as this package's own tests do — and only that one module: its own
+ * import is the YAML frontmatter parser, never core itself.
  */
 export function parseBundledAutogitAgent(source: string, agentId: string): BundledAutogitAgent {
-  const match = FRONTMATTER.exec(source)
-  if (match === null) throw new Error(`bundled autogit agent "${agentId}": the file has no frontmatter block`)
-  // The block is authored in this repository, so it is a trusted document rather than user input.
-  const frontmatter = JSON.parse(match[1]) as Record<string, unknown>
-  const info = Schema.decodeUnknownSync(ConfigAgent.Info)({
-    ...frontmatter,
-    system: (match[2] ?? "").trim(),
-  })
-  return { id: agentId, info }
+  // A bundled file always opens with the fence; a document without one is a mistake in the bundle,
+  // not an agent definition with an empty block.
+  if (!FRONTMATTER.test(source))
+    throw new Error(`bundled autogit agent "${agentId}": the file has no frontmatter block`)
+  const markdown = ConfigMarkdown.parseOption(source)
+  if (markdown === undefined)
+    throw new Error(`bundled autogit agent "${agentId}": the frontmatter block is not readable YAML`)
+  // A block the YAML reader could not decode comes back as *content* — the fence is still there —
+  // rather than as data, so it is refused instead of becoming an agent with no definition at all.
+  if (Object.keys(markdown.data).length === 0 && FRONTMATTER.test(markdown.content))
+    throw new Error(`bundled autogit agent "${agentId}": the frontmatter block is not readable YAML`)
+  const info = Schema.decodeUnknownOption(ConfigAgent.Info)({ ...markdown.data, system: markdown.content.trim() })
+  if (Option.isNone(info))
+    throw new Error(
+      `bundled autogit agent "${agentId}": the frontmatter block is not an agent definition (ConfigAgent.Info)`,
+    )
+  return { id: agentId, info: info.value }
 }
 
 export function loadBundledAutogitAgent(): Promise<BundledAutogitAgent> {

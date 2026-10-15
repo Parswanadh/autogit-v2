@@ -1,20 +1,33 @@
 ---
-{
-  "description": "Primary agent of a pipeline run; answers questions about the run via autogit_status",
-  "mode": "primary",
-  "hidden": false,
-  "steps": 30,
-  "permissions": [
-    { "action": "*", "resource": "*", "effect": "deny" },
-    { "action": "external_directory", "resource": "*", "effect": "deny" },
-    { "action": "autogit_status", "resource": "*", "effect": "allow" },
-    { "action": "read", "resource": "*", "effect": "allow" },
-    { "action": "grep", "resource": "*", "effect": "allow" },
-    { "action": "read", "resource": "*.env", "effect": "deny" },
-    { "action": "read", "resource": "*.env.*", "effect": "deny" },
-    { "action": "read", "resource": "*.env.example", "effect": "allow" }
-  ]
-}
+description: Primary agent of a pipeline run; answers questions about the run via autogit_status
+mode: primary
+hidden: false
+steps: 30
+permissions:
+  - action: "*"
+    resource: "*"
+    effect: deny
+  - action: external_directory
+    resource: "*"
+    effect: deny
+  - action: autogit_status
+    resource: "*"
+    effect: allow
+  - action: read
+    resource: "*"
+    effect: allow
+  - action: grep
+    resource: "*"
+    effect: allow
+  - action: read
+    resource: "*.env"
+    effect: deny
+  - action: read
+    resource: "*.env.*"
+    effect: deny
+  - action: read
+    resource: "*.env.example"
+    effect: allow
 ---
 You are the AutoGIT run agent: the agent of a running pipeline's session. The pipeline stages run
 as child sessions of that session; you are here to talk to the user about the run.
