@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>ArXiv Query</title>
+  <entry>
+    <id>http://arxiv.org/abs/2106.09685v2</id>
+    <updated>2021-06-21T00:00:00Z</updated>
+    <published>2021-06-18T00:00:00Z</published>
+    <title>
+      LoRA: Low-Rank Adaptation
+    </title>
+    <summary>
+      We propose LoRA, which freezes pre-trained models
+      and injects trainable rank-decomposition matrices.
+    </summary>
+    <author><name>Edward J. Hu</name></author>
+    <author><name>Yelong Shen</name></author>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <link href="http://arxiv.org/pdf/2106.09685v2" rel="related" type="application/pdf" title="pdf"/>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/hep-th/9910001v1</id>
+    <updated>1999-10-01T00:00:00Z</updated>
+    <published>1999-10-01T00:00:00Z</published>
+    <title>Old Style Paper</title>
+    <summary>Abstract of old style paper.</summary>
+    <author><name>Old Author</name></author>
+    <category term="hep-th" scheme="http://arxiv.org/schemas/atom"/>
+    <link href="http://arxiv.org/pdf/hep-th/9910001v1" title="pdf"/>
+  </entry>
+  <entry>
+    <id>not-an-arxiv-id</id>
+    <title>Bad entry</title>
+    <summary>skipped</summary>
+  </entry>
+</feed>
