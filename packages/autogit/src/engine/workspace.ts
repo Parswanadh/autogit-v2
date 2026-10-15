@@ -190,10 +190,36 @@ export function isGitRepo(dir: string): Effect.Effect<boolean, WorkspaceError> {
     catch: (cause: unknown) => new WorkspaceError({ reason: "isGitRepo", dir, detail: String(cause) }),
   }).pipe(Effect.map((outcome) => outcome.code === 0))
 }
-export const commitWorkspace: (input: CommitWorkspaceInput) => Effect.Effect<
-  { sha: string; committed: boolean },
-  WorkspaceError
-> = (input) => unimplemented("commitWorkspace")(input.dir)
+/**
+ * Stages everything and commits with the deterministic `autogit(<node>#<attempt>)` subject. A
+ * retry of the same `(node, attempt)` on an unchanged tree is a no-op that returns the current
+ * HEAD, so the persistent log never grows an empty commit and stays replayable for resume.
+ * `node` and `attempt` are validated before git runs: an invalid pair writes nothing.
+ */
+export function commitWorkspace(
+  input: CommitWorkspaceInput,
+): Effect.Effect<{ sha: string; committed: boolean }, WorkspaceError> {
+  return Effect.gen(function* () {
+    const dir = input.dir
+    if (!isValidNodeName(input.node))
+      return yield* new WorkspaceError({
+        reason: "commitWorkspace",
+        dir,
+        detail: `invalid node name ${JSON.stringify(input.node)}; expected /^[a-z][a-z0-9_]{1,31}$/`,
+      })
+    if (!Number.isInteger(input.attempt) || input.attempt < 1)
+      return yield* new WorkspaceError({
+        reason: "commitWorkspace",
+        dir,
+        detail: `invalid attempt ${input.attempt}; expected a positive integer`,
+      })
+    const porcelain = yield* statusPorcelain(dir)
+    if (porcelain === "") return { sha: yield* headSha(dir), committed: false }
+    yield* runGit(dir, ["add", "-A"], "commitWorkspace")
+    yield* runGit(dir, [...GIT_FLAGS, "commit", "-m", commitMessage(input)], "commitWorkspace")
+    return { sha: yield* headSha(dir), committed: true }
+  })
+}
 export const tagCommit: (input: TagCommitInput) => Effect.Effect<void, WorkspaceError> = (input) =>
   unimplemented("tagCommit")(input.dir)
 export const resetToBest: (input: ResetToBestInput) => Effect.Effect<ResetToBestResult, WorkspaceError> = (input) =>

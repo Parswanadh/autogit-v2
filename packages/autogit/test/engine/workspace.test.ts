@@ -108,7 +108,7 @@ describe("workspace git repository", () => {
 
     const first = await run(commitWorkspace({ dir, node: "implement", attempt: 1 }))
     expect(first.committed).toBe(true)
-    expect(await git(dir, ["log", "--format=%s"])).toBe("autogit(intake#1) init\nautogit(implement#1)")
+    expect(await git(dir, ["log", "--format=%s"])).toBe("autogit(implement#1)\nautogit(intake#1) init")
 
     // The same (node, attempt) on an unchanged tree is a no-op: same SHA, no empty commit.
     const second = await run(commitWorkspace({ dir, node: "implement", attempt: 1 }))
