@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { HttpClient } from "effect/unstable/http"
 import { HttpRecorder } from "@opencode/http-recorder"
-import { Schema } from "effect"
 import { Tool } from "@opencode/schema/tool"
 import {
   GithubSearchInput,
