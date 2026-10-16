@@ -63,8 +63,8 @@ Parameters come from the owner's kickoff message:
 
 How to run subagents:
 - **Launch independent subagents together:** several task tool calls in ONE response. They run concurrently.
-- **Background mode** (preferred): if the task tool accepts `background: true`, launch every implementer, planner, and reviewer in the background. You are notified as each one finishes. Never sleep, poll, or ask a background task for status. Handle each completion immediately, then refill the slots.
-- **Wave mode** (fallback): launch the whole wave in one response and handle every result when it returns.
+- **Background mode** (mandatory): ALWAYS launch every implementer, planner, and reviewer as a background task (`background: true`). Actively push tasks to the background — never run subagents in the foreground, never block the cycle waiting on one. You are notified as each one finishes. Never sleep, poll, or ask a background task for status. Handle each completion immediately, then refill the freed slot from the dispatch queue in the same turn.
+- **Wave mode** (fallback only): if the task tool ever stops accepting background launches, launch the whole wave in one response and handle every result when it returns — then tell the owner the background path regressed.
 
 Adaptive window (additive increase, multiplicative decrease):
 - Start at START_IMPLEMENTERS.
