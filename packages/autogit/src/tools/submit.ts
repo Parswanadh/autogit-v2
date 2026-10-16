@@ -11,13 +11,15 @@
 // attempt would silently replace the first one the routers and gates already read.
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { Effect, Schema, SchemaIssue } from "effect"
+import { Effect, Option, Schema, SchemaIssue } from "effect"
 import { Tool } from "@opencode/schema/tool"
 import type { ToolEditor } from "@opencode/plugin/effect/tool"
 import { Build, Debate, Eval, Intake, Research } from "../artifacts/index.js"
 import type { RunEvent } from "../engine/events.js"
 import type { NodeId } from "../engine/routers.js"
 import { appendEvent, readEvents } from "../engine/run-store.js"
+import { checkArchitecture } from "../nodes/architect.js"
+import { checkRequirements } from "../nodes/requirements.js"
 
 /** Where the engine stashed the routing keys at session.create time (PRD §6.5.2 step 2). */
 export const AutogitSessionMetadata = Schema.Struct({
@@ -46,11 +48,24 @@ export interface SubmitDeps {
   readonly getMetadata: (sessionID: string) => Promise<Record<string, unknown> | undefined>
   readonly hasSubmission: (coords: SubmitCoords) => Promise<boolean>
   readonly writeSubmission: (coords: SubmitCoords, artifactJson: unknown) => Promise<{ artifactPath: string }>
+  /**
+   * The run's accepted requirements artifact. Only the architect node's traceability check
+   * (PRD §7.2 row 10) needs it, and it is durable run state rather than anything the payload
+   * carries, so it is resolved through the same store seam as the submission itself. Optional
+   * because a test seam that only exercises payload-local checks has nothing to read.
+   */
+  readonly readRequirements?: (coords: SubmitCoords) => Promise<Intake.Requirements | undefined>
 }
 
 /** Per-node semantic check context. */
 export interface SemanticContext {
   readonly knownProposalIds?: ReadonlySet<string>
+  /**
+   * The `must` requirement ids of the run this artifact belongs to, so the architect node can
+   * require every one of them to be traced to a manifest file (PRD §7.2 row 10). Empty when the
+   * node's check is payload-local or the run has no accepted requirements artifact yet.
+   */
+  readonly mustIds: ReadonlyArray<string>
 }
 
 /**
@@ -102,14 +117,12 @@ function duplicateValues(values: ReadonlyArray<string>): string[] {
 
 // All requirements are schema-checked before their semantic check runs, so these helpers read
 // typed values; the one unknown→A hand-off happens in `submitDefinition`.
-function checkRequirements(artifact: Intake.Requirements): string[] {
-  const issues: string[] = []
-  const requirements = artifact.requirements
-  if (!requirements.some((requirement) => requirement.priority === "must"))
-    issues.push('requirements: expected at least one requirement with priority "must"; only must requirements gate verification and the goal eval')
-  for (const id of duplicateValues(requirements.map((requirement) => requirement.id)))
-    issues.push(`requirements: duplicate id ${id}; REQ ids must be unique so traceability, tests, and the goal eval can reference them`)
-  return issues
+
+// PRD §7.2 row 2's deterministic checks (at least one `must`, unique REQ-### ids, python only)
+// live in the requirements node; the submit tool delegates so there is one implementation of them
+// rather than two that drift apart.
+function checkRequirementsArtifact(artifact: Intake.Requirements): string[] {
+  return [...checkRequirements(artifact)]
 }
 
 function checkResearchDossier(artifact: Research.ResearchDossier): string[] {
@@ -161,13 +174,16 @@ function checkSelection(artifact: Debate.Selection, ctx: SemanticContext): strin
   ]
 }
 
-function checkArchitectureSpec(artifact: Build.ArchitectureSpec): string[] {
+function checkArchitectureSpec(artifact: Build.ArchitectureSpec, ctx: SemanticContext): string[] {
   const issues: string[] = []
   if (Object.keys(artifact.traceability).length === 0)
     issues.push("traceability: expected at least one requirement → file mapping; the architect must show where every requirement lands")
   for (const exportEntry of artifact.files.flatMap((file) => file.exports)) {
     if (exportEntry.signature === "") issues.push(`files: export ${exportEntry.name} has an empty signature`)
   }
+  // PRD §7.2 row 10: the shadow / acyclic / manifest / must-tracing checks are the architect
+  // node's own; the two guards above stay because the node's check does not carry them.
+  issues.push(...checkArchitecture(artifact, ctx.mustIds))
   return issues
 }
 
@@ -233,7 +249,7 @@ export function submitDefinitions(knownProposalIds?: ReadonlySet<string>): Reado
       node: "requirements",
       artifactName: "Requirements",
       artifact: Intake.Requirements,
-      check: checkRequirements,
+      check: checkRequirementsArtifact,
       description:
         "Submit the project requirements as REQ-### items with priorities and observable acceptance statements. Call it exactly once, then end your turn.",
     }),
@@ -289,7 +305,9 @@ export function submitDefinitions(knownProposalIds?: ReadonlySet<string>): Reado
       node: "select",
       artifactName: "Selection",
       artifact: Debate.Selection,
-      check: (artifact: Debate.Selection) => checkSelection(artifact, { knownProposalIds }),
+      // The known proposal ids are run state closed over at definition time, exactly as the
+      // panel they belong to is; `mustIds` is the per-call context the runSubmit builds.
+      check: (artifact: Debate.Selection) => checkSelection(artifact, { knownProposalIds, mustIds: [] }),
       description:
         "Submit the winning proposal id with your reasoning, confidence, and any improvements merged from other proposals. Call it exactly once, then end your turn.",
     }),
@@ -431,6 +449,28 @@ const resolveCoords = Effect.fn("Autogit.submit.coords")(function* (
   return coords
 })
 
+/**
+ * The check context for one submission. Only the architect node's traceability check needs
+ * durable run state — the `must` requirement ids the run already accepted (PRD §7.2 row 10) —
+ * so the store is read for that node alone; every other node's check is payload-local.
+ */
+const mustIdsOf = Effect.fn("Autogit.submit.mustIds")(function* (
+  def: SubmitDefinition,
+  deps: SubmitDeps,
+  coords: SubmitCoords,
+) {
+  const read = deps.readRequirements
+  if (def.node !== "architect" || read === undefined) return []
+  const requirements = yield* Effect.tryPromise({
+    try: () => read(coords),
+    catch: (cause) => storeFailure(`reading the requirements of run ${coords.runId}`, cause),
+  })
+  if (requirements === undefined) return []
+  return requirements.requirements
+    .filter((requirement) => requirement.priority === "must")
+    .map((requirement) => requirement.id)
+})
+
 const runSubmit = Effect.fn("Autogit.submit")(function* (
   def: SubmitDefinition,
   deps: SubmitDeps,
@@ -450,9 +490,8 @@ const runSubmit = Effect.fn("Autogit.submit")(function* (
   const artifact = yield* Schema.decodeUnknownEffect(def.artifact)(input, { errors: "all" }).pipe(
     Effect.mapError((error) => new Tool.Error({ message: formatInputIssues(def.toolName, error.issue, input) })),
   )
-  // The check closes over its own context (for example the known proposal ids) at definition
-  // time; the parameter stays so a later node check can ask for per-call context.
-  const problems = def.check(artifact, {})
+  const mustIds = yield* mustIdsOf(def, deps, coords)
+  const problems = def.check(artifact, { mustIds })
   if (problems.length > 0)
     return yield* new Tool.Error({
       message: `Invalid ${def.artifactName}:\n${problems.map((problem) => `- ${problem}`).join("\n")}\n\nFix every point above and call ${def.toolName} again.`,
@@ -507,6 +546,16 @@ function isSubmissionOf(event: RunEvent, coords: SubmitCoords): boolean {
   )
 }
 
+/** The artifact of the run's newest accepted requirements submission, or `undefined`. */
+function latestRequirementsArtifact(events: readonly RunEvent[]): string | undefined {
+  const refs = events.flatMap((event) => {
+    if (event.type !== "node.submitted" || event.payload.node !== "requirements") return []
+    const artifactRef = event.payload.artifactRef
+    return typeof artifactRef === "string" ? [artifactRef] : []
+  })
+  return refs.at(-1)
+}
+
 /**
  * Production `SubmitDeps`: artifact file plus `node.submitted` event go through the P1-04 run
  * store, so the run directory stays the only place submissions are written.
@@ -518,6 +567,19 @@ export function runStoreSubmitDeps(source: SubmitDepsSource): SubmitDeps {
       const runDir = await source.resolveRunDir(coords.runId)
       const events = await Effect.runPromise(readEvents(runDir))
       return events.some((event) => isSubmissionOf(event, coords))
+    },
+    readRequirements: async (coords) => {
+      const runDir = await source.resolveRunDir(coords.runId)
+      const events = await Effect.runPromise(readEvents(runDir))
+      const artifactRef = latestRequirementsArtifact(events)
+      // A run that has not accepted its requirements yet has nothing to trace against, which the
+      // node check reads as "no `must` requirement to map" rather than as an error.
+      if (artifactRef === undefined) return undefined
+      const stored = await Bun.file(path.join(runDir, artifactRef)).json()
+      // An unreadable stored artifact reads as "no requirements to trace against" rather than as a
+      // failure: the architect's own checks still run, and the run store already reported the
+      // corruption when the artifact was written.
+      return Option.getOrUndefined(Schema.decodeUnknownOption(Intake.Requirements)(stored))
     },
     writeSubmission: async (coords, artifactJson) => {
       const runDir = await source.resolveRunDir(coords.runId)

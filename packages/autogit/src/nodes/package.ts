@@ -6,7 +6,8 @@ import { cp, mkdir, rm } from "node:fs/promises"
 import path from "node:path"
 import type { Build, Eval, Intake } from "../artifacts/index.js"
 import { PipelineDefaults } from "../config/schema.js"
-import type { NodeContext } from "./intake.js"
+import type { NodeContext } from "./context.js"
+import { git } from "./git.js"
 
 export class PackageError extends Data.TaggedError("AutogitNode.PackageError")<{
   readonly message: string
@@ -66,49 +67,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 `
 
-const GIT_FLAGS = [
-  "-c",
-  "user.name=AutoGIT",
-  "-c",
-  "user.email=autogit@localhost",
-  "-c",
-  "commit.gpgsign=false",
-  "-c",
-  "init.defaultBranch=main",
-]
-
-const GIT_ENV = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_SYSTEM: "/dev/null",
-  GIT_TERMINAL_PROMPT: "0",
-}
-
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
-}
-
-/** Runs git in `cwd` and resolves with trimmed stdout; a non-zero exit is an actionable failure. */
-function git(cwd: string, args: readonly string[]): Effect.Effect<string, Error> {
-  return Effect.tryPromise({
-    try: async () => {
-      const proc = Bun.spawn(["git", ...GIT_FLAGS, ...args], {
-        cwd,
-        stdout: "pipe",
-        stderr: "pipe",
-        env: GIT_ENV,
-      })
-      const [stdout, stderr] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-      ])
-      const code = await proc.exited
-      if (code !== 0)
-        throw new Error(`git ${args.join(" ")} failed in ${cwd} (exit ${code}): ${stderr.trim() || stdout.trim()}`)
-      return stdout.trim()
-    },
-    catch: (cause: unknown) => (cause instanceof Error ? cause : new Error(String(cause))),
-  })
 }
 
 /** The report's requirements table (PRD §15), one row per requirement. */

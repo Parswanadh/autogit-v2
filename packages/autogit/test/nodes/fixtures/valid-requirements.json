@@ -1,0 +1,33 @@
+{
+  "projectType": "cli",
+  "language": "python",
+  "complexity": "moderate",
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "text": "The CLI prints a summary table of the run on completion",
+      "kind": "feature",
+      "priority": "must",
+      "acceptance": "Running the CLI on the sample project exits 0 and prints one table row per requirement"
+    },
+    {
+      "id": "REQ-2",
+      "text": "The core attention variant lives in a single importable module",
+      "kind": "component",
+      "priority": "should",
+      "acceptance": "Importing the module and calling it on toy tensors returns the expected shape"
+    },
+    {
+      "id": "REQ-3",
+      "text": "A toy demonstration runs in under a minute on CPU",
+      "kind": "scenario",
+      "priority": "could",
+      "acceptance": "The demo script finishes in under 60s wall clock on the reference machine"
+    }
+  ],
+  "successCriteria": "All must requirements pass their acceptance tests on a clean checkout",
+  "risks": [
+    "arXiv PDF parsing may fall back to abstract-only text",
+    "The sandbox may lack network access for dependency installs"
+  ]
+}
