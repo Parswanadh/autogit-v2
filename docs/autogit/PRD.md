@@ -612,14 +612,17 @@ v2 RPC is **definition-driven**: one shared definition module (`packages/autogit
 
 ```ts
 import { OpenCode } from "@opencode/sdk/effect"
-import { AutogitPlugin, AutogitRpc } from "@autogit/pipeline"
+import { AutogitPlugin } from "@autogit/pipeline"
+import { makeAutogitRpcEffect } from "../../autogit/src/surface/client" // relative import per P1-11.2
 
 const host = yield* OpenCode.create({ database: { path: dbPath }, config: { content: JSON.stringify(coreConfig) } })
 yield* host.plugin(AutogitPlugin({ pipelineConfig }))
-const run = yield* host.rpc(AutogitRpc).start({ input: { mode: "paper", arxivId: "2106.09685" } })
+const autogit = makeAutogitRpcEffect(host)
+const run = yield* autogit.start({ input: { mode: "paper", arxivId: "2106.09685" } })
+for await (const event of autogit.events.subscribe("run")) { /* RpcEventPayload<typeof AutogitRpc, "run"> */ }
 ```
 
-(Illustrative; the exact typed-RPC call is fixed by P1-14 / ADR-0004 against `packages/client`.)
+(Typed-RPC call shape fixed by P1-14 / ADR-0004 against `packages/client`.)
 
 ---
 
