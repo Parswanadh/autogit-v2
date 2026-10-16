@@ -1,6 +1,6 @@
 # OPS-MONITOR — AutoGIT build monitor upgrade
 Status: ready_for_review
-Branch: opencode-monitor   PR: (draft pending)
+Branch: opencode-monitor   PR: https://github.com/Parswanadh/autogit-v2/pull/33
 ## Done (with evidence)
 - Extended existing monitor with per-phase progress, running subagents table, open PR panel (merge state), recent merges, 30s auto-refresh, responsive layout.
 - Extended types.ts with PullRequest/MergeCommit and optional data fields plus aliases.
