@@ -45,6 +45,35 @@ export function taskProgressFromLedger(doc: {
   )
 }
 
+const isActiveStatus = (status: string) => status === "in_progress" || status === "review"
+const isOpenStatus = (status: string) => status === "todo" || status === "ready"
+
+/** Per-phase counts derived from the tasks.yaml task ledger (done/active/blocked/open/total). */
+export function phaseSummaryFromTasks(doc: {
+  phases?: Record<string, string>
+  tasks: { phase: string; status: TaskProgress["status"] }[]
+}): PhaseSummary[] {
+  const phases = doc.phases ? Object.keys(doc.phases) : [...new Set(doc.tasks.map((task) => task.phase))].sort()
+  return phases.map((phase) => {
+    const inPhase = doc.tasks.filter((task) => task.phase === phase)
+    const count = (predicate: (status: TaskProgress["status"]) => boolean) =>
+      inPhase.filter((task) => predicate(task.status)).length
+    return {
+      phase,
+      done: count((status) => status === "done"),
+      active: count(isActiveStatus),
+      blocked: count((status) => status === "blocked"),
+      open: count(isOpenStatus),
+      total: inPhase.length,
+    }
+  })
+}
+
+export const phaseSummaryFromLedger = phaseSummaryFromTasks
+export const computePhaseSummary = phaseSummaryFromTasks
+export const summarizePhases = phaseSummaryFromTasks
+export const phaseProgress = phaseSummaryFromTasks
+
 /** Parses the STATUS.md Summary pipe table into per-phase counts. Skips separator/header rows; drops malformed rows. */
 export function parsePhaseSummary(markdown: string): PhaseSummary[] {
   return markdown

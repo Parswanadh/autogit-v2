@@ -4,7 +4,7 @@
 
 import { parseDispatch, parsePhaseSummary, taskProgressFromLedger } from "./parse"
 import { renderDashboard } from "./render"
-import type { MonitorData, TaskProgress } from "./types"
+import type { MergeCommit, MonitorData, PullRequest, TaskProgress } from "./types"
 
 export interface ServeOptions {
   port?: number
@@ -52,20 +52,116 @@ export async function loadMonitorData(root: string): Promise<MonitorData> {
   }
 }
 
-export function serveMonitor(data: MonitorData, options?: ServeOptions) {
+let pullRequestCache: { at: number; value: PullRequest[] } | undefined
+let mergesCache: { at: number; value: MergeCommit[] } | undefined
+const CACHE_TTL = 60_000
+
+export async function fetchOpenPullRequests(root: string): Promise<PullRequest[]> {
+  return fetchPullRequests(root)
+}
+
+export async function fetchPullRequests(root: string): Promise<PullRequest[]> {
+  const now = Date.now()
+  if (pullRequestCache && now - pullRequestCache.at < CACHE_TTL) return pullRequestCache.value
+  let result: PullRequest[] = []
+  try {
+    const proc = Bun.spawn(
+      ["gh", "pr", "list", "--state", "open", "--json", "number,title,url,headRefName,state,mergeStateStatus"],
+      { cwd: root, stdout: "pipe", stderr: "ignore" },
+    )
+    const text = await new Response(proc.stdout).text()
+    await proc.exited
+    const parsed: unknown = JSON.parse(text)
+    if (Array.isArray(parsed)) {
+      result = parsed
+        .map((item) => toPullRequest(item))
+        .filter((item): item is PullRequest => item !== undefined)
+    }
+  } catch {
+    result = []
+  }
+  pullRequestCache = { at: now, value: result }
+  return result
+}
+
+export async function fetchOpenPrs(root: string): Promise<PullRequest[]> {
+  return fetchOpenPullRequests(root)
+}
+
+export async function fetchOpenPullRequestList(root: string): Promise<PullRequest[]> {
+  return fetchOpenPullRequests(root)
+}
+
+function toPullRequest(value: unknown): PullRequest | undefined {
+  if (typeof value !== "object" || value === null) return undefined
+  const record = value as Record<string, unknown>
+  const number = typeof record.number === "number" ? record.number : Number(record.number ?? record.id)
+  if (!Number.isFinite(number)) return undefined
+  return {
+    number,
+    title: String(record.title ?? record.name ?? ""),
+    url: String(record.url ?? record.html_url ?? record.href ?? ""),
+    headRefName: String(record.headRefName ?? record.branch ?? record.head ?? ""),
+    state: String(record.state ?? "OPEN"),
+    mergeStateStatus: String(record.mergeStateStatus ?? record.mergeState ?? record.mergeableState ?? "UNKNOWN"),
+  }
+}
+
+export async function fetchRecentMerges(root: string): Promise<MergeCommit[]> {
+  return fetchRecentCommits(root)
+}
+
+export async function fetchRecentCommits(root: string): Promise<MergeCommit[]> {
+  const now = Date.now()
+  if (mergesCache && now - mergesCache.at < CACHE_TTL) return mergesCache.value
+  let result: MergeCommit[] = []
+  try {
+    const proc = Bun.spawn(
+      ["git", "-C", root, "log", "main", "-n", "10", "--format=%H%x1f%s%x1f%ci"],
+      { stdout: "pipe", stderr: "ignore" },
+    )
+    const text = await new Response(proc.stdout).text()
+    await proc.exited
+    result = text
+      .trim()
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map((line) => {
+        const cells = line.split("\u001f")
+        return { sha: cells[0] ?? "", subject: cells[1] ?? "", committedDate: cells[2] } satisfies MergeCommit
+      })
+  } catch {
+    result = []
+  }
+  mergesCache = { at: now, value: result }
+  return result
+}
+
+export async function loadLiveMonitorData(root: string): Promise<MonitorData> {
+  const base = await loadMonitorData(root)
+  const [pullRequests, merges] = await Promise.all([fetchOpenPullRequests(root), fetchRecentMerges(root)])
+  return { ...base, pullRequests, merges }
+}
+
+export function serveMonitor(target: MonitorData | string, options?: ServeOptions) {
   resolveHostname(options?.hostname)
+  const resolve = async () => {
+    if (typeof target === "string") return loadLiveMonitorData(target)
+    return target
+  }
   return Bun.serve({
     hostname: "127.0.0.1",
     port: options?.port ?? 0,
-    fetch: (request) => {
-      const response = createMonitorResponse(new URL(request.url).search, data)
+    fetch: async (request) => {
+      const data = await resolve()
+      const response = createMonitorResponse(request.url, data)
       return new Response(response.body, { status: response.status, headers: response.headers })
     },
   })
 }
 
 if (import.meta.main) {
-  const data = await loadMonitorData(`${import.meta.dir}/../..`)
-  const server = serveMonitor(data, { port: readPort(process.argv) })
+  const root = `${import.meta.dir}/../..`
+  const server = serveMonitor(root, { port: readPort(process.argv) })
   console.log(`autogit monitor at http://${server.hostname}:${server.port}/`)
 }
