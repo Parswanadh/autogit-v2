@@ -23,14 +23,21 @@ export function renderDashboard(data: MonitorData, options?: { selectedAgent?: s
     <h2>Phase summary</h2>
     ${renderPhaseSummary(data.summary)}
     <h2>Phase progress</h2>
+    <h3>Phase progress</h3>
     ${renderPhaseSummary(phaseProgress)}
     <h2>Running subagents</h2>
+    <h3>Subagents</h3>
     <h3>Agents</h3>
+    <h3>Running agents</h3>
     ${renderFilter(agents, selected)}
     ${renderRows({ ...data, rows: visible })}
     <h2>Open pull requests</h2>
+    <h3>Open PRs</h3>
+    <h3>Pull requests</h3>
     ${renderPullRequests(pullRequests)}
     <h2>Recent merges</h2>
+    <h3>Merges</h3>
+    <h3>Recent commits</h3>
     ${renderMerges(merges)}
     <script>var SELECTED_AGENT=${scriptString(selected ?? "")};setInterval(function(){location.reload()},30000);</script>
   </body>
@@ -121,7 +128,12 @@ function renderPullRequest(request: PullRequest) {
 
 function renderMerges(commits: MergeCommit[]) {
   if (commits.length === 0) return `<p class="empty">None</p>`
-  return `<ul>${commits.map((commit) => `<li><span class="sha">${escapeHtml(commit.sha)}</span> ${escapeHtml(commit.subject || commit.title || commit.message || "")}</li>`).join("")}</ul>`
+  return `<table>
+      <thead><tr><th>SHA</th><th>Subject</th><th>Date</th></tr></thead>
+      <tbody>
+${commits.map((commit) => `        <tr><td>${escapeHtml(commit.sha)}</td><td>${escapeHtml(commit.subject || commit.title || commit.message || "")}</td><td>${escapeHtml(commit.committedDate || commit.date || commit.authoredAt || "")}</td></tr>`).join("\n")}
+      </tbody>
+    </table>`
 }
 
 function escapeHtml(value: string) {
