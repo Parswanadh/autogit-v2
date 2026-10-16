@@ -325,7 +325,7 @@ tasks:
   - id: P1-11
     title: Surfaces — slash commands, RPC, CLI pipeline subcommands
     phase: P1
-    status: review
+    status: done
     owner: autogit-lead
     branch: p1-11-wiring
     pr: "https://github.com/Parswanadh/autogit-v2/pull/28"
@@ -387,7 +387,9 @@ tasks:
   - id: P1-14
     title: RPC client/SDK call shape — CLI and embedded host call plugin RPC
     phase: P1
-    status: todo
+    status: in_progress
+    owner: autogit-lead
+    branch: p1-14-rpc
     agent: claude
     depends_on: [P1-11]
     paths: ["packages/autogit/src/surface/client.ts", "packages/autogit/test/surface/rpc-client*.test.ts", "docs/autogit/adr/0004-rpc-client.md"]
