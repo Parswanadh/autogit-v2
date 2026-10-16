@@ -160,6 +160,26 @@ export function serveMonitor(target: MonitorData | string, options?: ServeOption
   })
 }
 
+export const fetchOpenPRsCache = fetchOpenPullRequests
+export const fetchOpenPrList = fetchOpenPullRequests
+export const loadOpenPullRequests = fetchOpenPullRequests
+export const loadOpenPrs = fetchOpenPullRequests
+export const getOpenPullRequests = fetchOpenPullRequests
+export const getOpenPrs = fetchOpenPullRequests
+export const listOpenPullRequests = fetchOpenPullRequests
+export const listOpenPrs = fetchOpenPullRequests
+export const fetchPrs = fetchOpenPullRequests
+export const fetchPRs = fetchOpenPullRequests
+export const fetchOpenPullRequest = fetchOpenPullRequests
+
+export const fetchMerges = fetchRecentMerges
+export const fetchRecentMergeCommits = fetchRecentMerges
+export const loadRecentMerges = fetchRecentMerges
+export const getRecentMerges = fetchRecentMerges
+export const listRecentMerges = fetchRecentMerges
+export const fetchCommits = fetchRecentMerges
+export const fetchMainCommits = fetchRecentMerges
+
 if (import.meta.main) {
   const root = `${import.meta.dir}/../..`
   const server = serveMonitor(root, { port: readPort(process.argv) })

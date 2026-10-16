@@ -73,6 +73,10 @@ export const phaseSummaryFromLedger = phaseSummaryFromTasks
 export const computePhaseSummary = phaseSummaryFromTasks
 export const summarizePhases = phaseSummaryFromTasks
 export const phaseProgress = phaseSummaryFromTasks
+export const phaseProgressFromTasks = phaseSummaryFromTasks
+export const phaseCountsFromTasks = phaseSummaryFromTasks
+export const derivePhaseProgress = phaseSummaryFromTasks
+export const parsePhaseSummaryFromTasks = phaseSummaryFromTasks
 
 /** Parses the STATUS.md Summary pipe table into per-phase counts. Skips separator/header rows; drops malformed rows. */
 export function parsePhaseSummary(markdown: string): PhaseSummary[] {
