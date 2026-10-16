@@ -367,9 +367,10 @@ tasks:
   - id: P1-12
     title: Crash/resume E2E
     phase: P1
-    status: in_progress
+    status: review
     owner: autogit-lead
     branch: p1-12-resume
+    pr: "https://github.com/Parswanadh/autogit-v2/pull/37"
     agent: claude
     depends_on: [P1-10, P1-11]
     paths: ["packages/autogit/test/e2e/resume*.test.ts"]
