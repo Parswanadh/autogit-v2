@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>http://arxiv.org/abs/2401.00001v1</id>
+    <title>Candidate One</title>
+    <summary>Abstract one.</summary>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2401.00002v2</id>
+    <title>Candidate Two</title>
+    <summary>Abstract two.</summary>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2401.00003v1</id>
+    <title>Candidate Three</title>
+    <summary>Abstract three.</summary>
+  </entry>
+</feed>

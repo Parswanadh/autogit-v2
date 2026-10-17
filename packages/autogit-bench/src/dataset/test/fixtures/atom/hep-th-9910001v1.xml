@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>http://arxiv.org/abs/hep-th/9910001v1</id>
+    <title>Old Style Paper Title</title>
+    <summary>Abstract of old style paper.</summary>
+  </entry>
+</feed>
