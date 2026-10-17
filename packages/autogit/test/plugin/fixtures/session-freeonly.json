@@ -1,0 +1,17 @@
+{
+  "steps": [
+    {
+      "kind": "tool",
+      "agent": "build",
+      "turn": 0,
+      "tool": "autogit_ping",
+      "input": {}
+    },
+    {
+      "kind": "text",
+      "agent": "build",
+      "turn": 1,
+      "text": "FreeOnly scripted run complete."
+    }
+  ]
+}
