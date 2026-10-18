@@ -28,6 +28,34 @@
       "version": "v1",
       "title": "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
       "promptSha256": "9e9c833ea561a6a8927f925e582a5993dd3e4730892eb7cdfb5f4d773379120b"
+    },
+    {
+      "id": "AGB-T2-005",
+      "arxivId": "2305.18290",
+      "version": "v1",
+      "title": "Direct Preference Optimization: Your Language Model is Secretly a Reward Model",
+      "promptSha256": "7c767246d1c869fc336f145195d0fff0bdfb26b5cb1b319b1bf6ae0f5e979c0a"
+    },
+    {
+      "id": "AGB-T2-006",
+      "arxivId": "1707.06347",
+      "version": "v1",
+      "title": "Proximal Policy Optimization Algorithms",
+      "promptSha256": "86650ed4ae38ac491ca583a95f069f9d20ef058ddb7ce2f5e4f78b0564848a98"
+    },
+    {
+      "id": "AGB-T2-007",
+      "arxivId": "2312.00752",
+      "version": "v1",
+      "title": "Mamba: Linear-Time Sequence Modeling with Selective State Spaces",
+      "promptSha256": "023a564a3e6be50d626fb8e31936255454c225161aea6b844f1a7b40c6dd13af"
+    },
+    {
+      "id": "AGB-T2-008",
+      "arxivId": "1803.03635",
+      "version": "v1",
+      "title": "The Lottery Ticket Hypothesis: Finding Sparse, Trainable Neural Networks",
+      "promptSha256": "2bb74566bb8c48d2ca3acd747260914eff62834a45132ae11bf3ea3f99b44afc"
     }
   ]
 }
