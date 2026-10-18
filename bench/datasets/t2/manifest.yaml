@@ -1,0 +1,167 @@
+# AutoGIT-Bench t2 dataset — methods with a small experiment (BENCHMARK_SPEC §4).
+# Phase P5-01.3.1: items AGB-T2-001..004 authored; 005..008 appended by P5-01.3.2.
+# Paper-mode tasks: arxiv pin + contract + hidden suite + judge rubric.
+- id: AGB-T2-001
+  suite: t2
+  mode: paper
+  arxiv: { id: "1503.02531", version: "v1", expectedTitle: "Distilling the Knowledge in a Neural Network" }
+  prompt: >-
+    Implement `distill.py` with `soft_targets(teacher_logits, temperature)` and
+    `distillation_loss(student_logits, teacher_logits, temperature)`. `soft_targets`
+    is the row-wise softmax of teacher_logits / T. `distillation_loss` is the
+    mean-over-batch KL(soft_targets || softmax(student/T)) multiplied by T^2
+    (Hinton, "Distilling the Knowledge in a Neural Network"). Inputs are (batch,
+    classes) float arrays; temperature is positive. Invalid inputs raise ValueError.
+    Include a small experiment on fixed synthetic data showing the student reaches
+    an accuracy threshold after distillation.
+  contract:
+    module: distill
+    symbols:
+      - "def soft_targets(teacher_logits: np.ndarray, temperature: float) -> np.ndarray"
+      - "def distillation_loss(student_logits: np.ndarray, teacher_logits: np.ndarray, temperature: float) -> float"
+    allowedDeps: [numpy, scikit-learn]
+  hidden: { tests: bench/hidden/AGB-T2-001/test_hidden.py, timeoutSec: 120, passThreshold: 0.8 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [distillation, knowledge-distillation, numpy]
+- id: AGB-T2-002
+  suite: t2
+  mode: paper
+  arxiv: { id: "1608.01350", version: "v1", expectedTitle: "Consistent Hashing with Bounded Loads" }
+  prompt: >-
+    Implement `ring.py` with `class BoundedLoadHashRing(nodes, epsilon)` exposing
+    `get(key) -> str` and `loads() -> dict[str, int]`. Rendezvous (highest random
+    weight) probe order per key via sha256(node + "|" + key); `get` walks the probe
+    order and picks the first node whose current load is strictly below
+    ceil((1 + epsilon) * (assigned + 1) / len(nodes)), falling back to the
+    least-loaded node in probe order. Distinct non-empty node strings and
+    epsilon >= 0 are required (ValueError otherwise).
+  contract:
+    module: ring
+    symbols:
+      - "class BoundedLoadHashRing(nodes, epsilon)"
+      - "get(key) -> str"
+      - "loads() -> dict[str, int]"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T2-002/test_hidden.py, timeoutSec: 120, passThreshold: 0.8 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [consistent-hashing, bounded-loads, hashing]
+- id: AGB-T2-003
+  suite: t2
+  mode: paper
+  arxiv: { id: "1712.01208", version: "v1", expectedTitle: "The Case for Learned Index Structures" }
+  prompt: >-
+    Implement `rmi.py` with `class RMI(keys)` exposing `predict(pos, keys)`,
+    `bounds(pos, keys)` and `search(key)`. Two-stage recursive model index: stage 1
+    is a least-squares linear model key -> position over all keys; stage 2 holds
+    min(8, n) least-squares linear models, one per contiguous equal-count segment
+    (earlier segments take the extra key). `predict(0, keys)` returns stage-1
+    predictions; `predict(1, keys)` returns the stage-2 prediction for the segment
+    whose key range contains the query, falling back to stage 1 outside the key
+    range. `bounds` returns integer (lo, hi) covering every training key using the
+    selected model's max training residual. `search` clamps
+    [floor(pred) - bound, floor(pred) + bound + 1] to [0, n]. Keys must be unique
+    ascending numbers (ValueError otherwise).
+  contract:
+    module: rmi
+    symbols:
+      - "class RMI(keys)"
+      - "predict(pos, keys) -> np.ndarray"
+      - "bounds(pos, keys) -> tuple[np.ndarray, np.ndarray]"
+      - "search(key) -> tuple[int, int]"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T2-003/test_hidden.py, timeoutSec: 120, passThreshold: 0.8 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [learned-index, rmi, numpy]
+- id: AGB-T2-004
+  suite: t2
+  mode: paper
+  arxiv: { id: "2205.14135", version: "v1", expectedTitle: "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness" }
+  prompt: >-
+    Implement `flash_attn.py` with `flash_attention(q, k, v, block_size)` computing
+    softmax(q @ k.T / sqrt(d)) @ v using a tiled online-softmax with at most
+    `block_size` keys per tile. Output must match naive scaled dot-product
+    attention within 1e-6 for any positive integer block_size. Inputs are (n, d)
+    float arrays; shape mismatches or non-positive/non-integer block_size raise
+    ValueError.
+  contract:
+    module: flash_attn
+    symbols:
+      - "def flash_attention(q, k, v, block_size) -> np.ndarray"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T2-004/test_hidden.py, timeoutSec: 120, passThreshold: 0.8 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [attention, flash-attention, numpy]
+- id: AGB-T2-005
+  suite: t2
+  mode: paper
+  arxiv: { id: "2305.18290", version: "v1", expectedTitle: "Direct Preference Optimization: Your Language Model is Secretly a Reward Model" }
+  prompt: >-
+    Implement `dpo.py` with `dpo_loss(policy_chosen_logp, policy_rejected_logp,
+    ref_chosen_logp, ref_rejected_logp, beta)` returning the DPO closed-form
+    loss and exposing the implicit reward margin. Inputs are scalars or arrays;
+    beta > 0.
+  contract:
+    module: dpo
+    symbols:
+      - "def dpo_loss(policy_chosen_logp, policy_rejected_logp, ref_chosen_logp, ref_rejected_logp, beta)"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T2-005/test_hidden.py, timeoutSec: 120, passThreshold: 0.8 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [dpo, preference-optimization, numpy]
+- id: AGB-T2-006
+  suite: t2
+  mode: paper
+  arxiv: { id: "1707.06347", version: "v1", expectedTitle: "Proximal Policy Optimization Algorithms" }
+  prompt: >-
+    Implement `ppo.py` with `ppo_clip_loss(old_logp, new_logp, advantage, clip_eps)`
+    (clipped surrogate objective) and `gae(rewards, values, dones, gamma, lam)`
+    (generalized advantage estimation). Inputs are arrays; gamma, lam in [0, 1].
+  contract:
+    module: ppo
+    symbols:
+      - "def ppo_clip_loss(old_logp, new_logp, advantage, clip_eps)"
+      - "def gae(rewards, values, dones, gamma, lam)"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T2-006/test_hidden.py, timeoutSec: 120, passThreshold: 0.8 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [ppo, rl, numpy]
+- id: AGB-T2-007
+  suite: t2
+  mode: paper
+  arxiv: { id: "2312.00752", version: "v1", expectedTitle: "Mamba: Linear-Time Sequence Modeling with Selective State Spaces" }
+  prompt: >-
+    Implement `mamba.py` with `selective_scan(u, delta, A, B, C, D)` computing the
+    selective state-space recurrence and matching the sequential reference exactly.
+  contract:
+    module: mamba
+    symbols:
+      - "def selective_scan(u, delta, A, B, C, D)"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T2-007/test_hidden.py, timeoutSec: 120, passThreshold: 0.8 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [mamba, ssm, numpy]
+- id: AGB-T2-008
+  suite: t2
+  mode: paper
+  arxiv: { id: "1803.03635", version: "v1", expectedTitle: "The Lottery Ticket Hypothesis: Finding Sparse, Trainable Neural Networks" }
+  prompt: >-
+    Implement `lottery.py` with magnitude pruning and rewinding on a small NumPy
+    MLP: train, prune by magnitude, rewind surviving weights to their initial
+    values, and report sparsity per round.
+  contract:
+    module: lottery
+    symbols:
+      - "def magnitude_prune(weights, sparsity)"
+      - "def rewind(weights, initial_mask)"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T2-008/test_hidden.py, timeoutSec: 120, passThreshold: 0.8 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [lottery-ticket, pruning, numpy]
