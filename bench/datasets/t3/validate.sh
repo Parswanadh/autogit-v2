@@ -157,7 +157,7 @@ RUBY
 # --- AC2: lock.json has one entry per task with promptSha256 + candidates >=1 ---
 check_lock() {
 python3 - "$lock" "$manifest" <<'PY'
-import json, re, sys, yaml
+import json, re, sys
 
 lock_path, manifest_path = sys.argv[1], sys.argv[2]
 try:
