@@ -13,6 +13,7 @@ import { Model } from "@opencode/schema/model"
 // of this package's module graph instead of creating a cycle.
 import { ConfigMarkdown } from "../../core/src/config/markdown.js"
 import type { AgentEditor } from "@opencode/plugin/effect/agent"
+import { applyFreeOnlyTransform } from "./policy/free-only.js"
 import { registerAutogitCommands } from "./surface/commands.js"
 import { makeEngineRunService } from "./surface/rpc.js"
 import { registerAutogitRpc } from "./surface/rpc.js"
@@ -90,6 +91,13 @@ export default Plugin.define({
       yield* ctx.tool.transform((editor) => editor.add(makeAutogitStatusTool(engine.service)))
       const agent = yield* Effect.promise(loadBundledAutogitAgent)
       yield* ctx.agent.transform((editor) => registerAutogitAgent(editor, agent))
+      // PRD §12: `policy.freeOnly` applies globally as well, so manual sessions obey it and not only
+      // the pipeline's own nodes. The policy comes from the config `loadPipelineConfig` already
+      // resolved above: the transform callback is synchronous, so there is no second config read on
+      // the activation path, and a disabled policy registers nothing, leaving a fork that never opts
+      // into freeOnly unchanged.
+      if (config.policy.freeOnly)
+        yield* ctx.model.transform((editor) => applyFreeOnlyTransform(editor, config.policy))
     }),
 })
 
