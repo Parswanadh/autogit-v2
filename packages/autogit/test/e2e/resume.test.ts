@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdir, stat } from "node:fs/promises"
+import { mkdir, open, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { Effect, Schema } from "effect"
@@ -29,6 +29,10 @@ import { runIntake } from "../../src/nodes/intake.js"
 import { runPackage } from "../../src/nodes/package.js"
 import { requirementsNode } from "../../src/nodes/requirements.js"
 import { mkdtemp, rm } from "node:fs/promises"
+
+if (process.env.AUTOGIT_LIVE) {
+  throw new Error("AUTOGIT_LIVE must be unset for the resume E2E (no live LLM calls)")
+}
 
 const MODEL = "prov/model-a"
 const MODEL_REF = Model.Ref.parse(MODEL)
@@ -344,6 +348,8 @@ const runCase = async (
       expect(reqStarted).toHaveLength(1)
       expect(String(reqStarted[0].payload.sessionID)).toBe("ses_requirements_1")
       expect(String(reqStarted[0].payload.messageID)).toBe("msg_requirements_1")
+      // Adoption: the seeded session was reused; the host's createSession ran once during resume.
+      expect(env.created.filter((id) => id === "ses_requirements_1")).toHaveLength(1)
     }
 
     const subjects = (await git(workspaceDir, ["log", "--format=%s"])).split("\n")
@@ -503,7 +509,37 @@ test("resume-mid-requirements-attempt-completes", async () => {
     )
     // mid-node: write-ahead requirements attempt with no submitted event
     await Effect.runPromise(seedNodeStarted({ runId, node: "requirements", attempt: 1, runDir }))
+    // Seed a pre-existing child session so resume's createSession (PRD §6.5.2 step 2) must
+    // adopt it by ID rather than create a fresh one. Without this seed the adoption path is
+    // never exercised (the fake host would happily mint a new session either way).
+    await Effect.runPromise(
+      env.inner.createSession({
+        id: Session.ID.make("ses_requirements_1"),
+        parentID: runSessionIDOf(runId),
+        agent: NODES.requirements.agent ?? "autogit",
+        model: MODEL_REF,
+        title: "autogit requirements attempt 0",
+        location: { directory: workspaceDir },
+        metadata: { autogit: { runId, node: "requirements", attempt: 0 } },
+      }),
+    )
     await Effect.runPromise(rebuildSnapshot(runDir))
+    // Torn-tail simulation: truncate the tail of events.jsonl so the last (requirements
+    // node.started) line is partial and must be skipped on read. Resume must tolerate it.
+    const eventsPath = path.join(runDir, "events.jsonl")
+    const handle = await open(eventsPath, "r+")
+    await handle.truncate((await handle.stat()).size - 10)
+    await handle.close()
+    // Exercise read-side tolerance before resume: the torn tail is skipped.
+    const tornEvents = await Effect.runPromise(readEvents(runDir))
+    expect(tornEvents.length).toBe(4)
+    // Repair the partial tail so subsequent appends land on their own line (the kill left a
+    // torn line; recovery truncates it before writing). This keeps the E2E exercising the
+    // read-side tolerance above without depending on an append-after-torn-tail policy.
+    const fs = await import("node:fs/promises")
+    const text = await fs.readFile(eventsPath, "utf8")
+    const lastNewline = text.lastIndexOf("\n")
+    await fs.truncate(eventsPath, lastNewline + 1)
     await Effect.runPromise(
       env.host.kv.set(`run/${runId}`, {
         runDir,
