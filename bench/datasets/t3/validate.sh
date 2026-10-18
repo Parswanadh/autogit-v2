@@ -21,7 +21,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 manifest="$root/bench/datasets/t3/manifest.yaml"
 lock="$root/bench/datasets/t3/lock.json"
 
-for tool in git ruby; do
+for tool in git python3 ruby; do
   command -v "$tool" >/dev/null 2>&1 || { echo "validate.sh: missing required tool: $tool" >&2; exit 1; }
 done
 
@@ -154,8 +154,140 @@ exit 1
 RUBY
 }
 
+# --- AC2: lock.json has one entry per task with promptSha256 + candidates >=1 ---
+check_lock() {
+python3 - "$lock" "$manifest" <<'PY'
+import json, re, sys, yaml
+
+lock_path, manifest_path = sys.argv[1], sys.argv[2]
+try:
+    with open(lock_path) as f:
+        doc = json.load(f)
+except FileNotFoundError:
+    print(f"lock.json: no such file (expected at bench/datasets/t3/lock.json)")
+    sys.exit(1)
+except json.JSONDecodeError as e:
+    print(f"lock.json: JSON parse error: {e}")
+    sys.exit(1)
+
+problems = []
+if doc.get("suite") != "t3":
+    problems.append(f"suite must be 't3', got {doc.get('suite')!r}")
+
+tasks = doc.get("tasks")
+if not isinstance(tasks, list):
+    problems.append("tasks must be a list")
+    tasks = []
+
+expected_ids = ["AGB-T3-001", "AGB-T3-002", "AGB-T3-003", "AGB-T3-004"]
+ids = [t.get("id") for t in tasks if isinstance(t, dict)]
+if ids != expected_ids:
+    problems.append(f"task ids {ids!r} != expected {expected_ids!r}")
+
+for t in tasks:
+    if not isinstance(t, dict):
+        problems.append("task entry is not an object")
+        continue
+    tid = t.get("id", "?")
+    sha = t.get("promptSha256")
+    if not (isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha)):
+        problems.append(f"{tid}: promptSha256 must be 64-char lowercase hex")
+    cands = t.get("candidates")
+    if not isinstance(cands, list) or len(cands) < 1:
+        problems.append(f"{tid}: candidates must be a non-empty array")
+        continue
+    for c in cands:
+        if not isinstance(c, dict):
+            problems.append(f"{tid}: candidate is not an object")
+            continue
+        for key in ("arxivId", "version", "title", "abstract"):
+            v = c.get(key)
+            if not isinstance(v, str) or not v.strip():
+                problems.append(f"{tid}: candidate missing non-empty string {key}")
+
+if problems:
+    print("; ".join(problems))
+    sys.exit(1)
+print(f"{len(tasks)}/{len(expected_ids)} tasks with promptSha256 + candidates (>=1 each)")
+PY
+}
+
+# --- AC6: REVIEW.md exists ---
+check_review() {
+  if [ ! -s "$root/bench/datasets/t3/REVIEW.md" ]; then
+    printf 'REVIEW.md: missing or empty (expected at bench/datasets/t3/REVIEW.md)'
+    return 1
+  fi
+  printf 'REVIEW.md present'
+  return 0
+}
+
+# --- AC7: privacy (generic hidden/reference ignored) ---
+check_privacy() {
+  if [ ! -f "$root/bench/.gitignore" ]; then
+    printf 'bench/.gitignore: no such file'
+    return 1
+  fi
+  if ! git -C "$root" check-ignore -q "bench/hidden/AGB-T3-001/" ; then
+    printf 'bench/hidden/AGB-T3-001/ is not ignored'
+    return 1
+  fi
+  if ! git -C "$root" check-ignore -q "bench/reference/AGB-T3-001/" ; then
+    printf 'bench/reference/AGB-T3-001/ is not ignored'
+    return 1
+  fi
+  printf 'hidden/ + reference/ ignored (AGB-T3-*)'
+  return 0
+}
+
+# --- AC8: rubrics exist and manifest rubrics resolve ---
+check_rubrics() {
+ruby - "$manifest" "$root" <<'RUBY'
+require "yaml"
+manifest_path, root = ARGV
+unless File.file?(manifest_path)
+  puts "manifest.yaml: no such file"
+  exit 1
+end
+begin
+  doc = YAML.safe_load(File.read(manifest_path))
+rescue Psych::SyntaxError => e
+  puts "manifest.yaml: YAML parse error: #{e.message}"
+  exit 1
+end
+unless doc.is_a?(Array)
+  puts "manifest.yaml: top level is #{doc.class}, expected a list"
+  exit 1
+end
+rubrics = %w[paper-faithfulness.md goal-coverage.md code-quality.md]
+missing_files = rubrics.reject { |r| File.file?(File.join(root, "bench", "rubrics", r)) && !File.zero?(File.join(root, "bench", "rubrics", r)) }
+unless missing_files.empty?
+  puts "missing/empty rubrics: #{missing_files.join(', ')}"
+  exit 1
+end
+bad = []
+doc.each do |entry|
+  next unless entry.is_a?(Hash)
+  rubric = entry.dig("judge", "rubric")
+  unless rubric.is_a?(String) && !rubric.strip.empty? && rubrics.include?(File.basename(rubric))
+    bad << (entry["id"] || "?")
+  end
+end
+unless bad.empty?
+  puts "entries with unresolvable rubric: #{bad.join(', ')}"
+  exit 1
+end
+puts "#{rubrics.size}/3 rubrics present; manifest rubrics resolve"
+exit 0
+RUBY
+}
+
 # --- run all stages ---
 stage manifest T3ManifestHasTasks
+stage lock T3FetchSnapshotsCandidates
+stage review T3ReviewRecorded
+stage privacy T3GitignoreCoversPrivate
+stage rubrics T3RubricsExist
 
 passed=$((total - failures))
 if [ "$json" -eq 1 ]; then
