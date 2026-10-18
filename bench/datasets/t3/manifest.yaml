@@ -1,0 +1,93 @@
+# AutoGIT-Bench t3 dataset — discovery tasks (BENCHMARK_SPEC §4).
+#
+# Each task names a fixed topic and a window frozen at dataset version; the
+# scout discovers candidate papers on arXiv within that window and implements
+# ONE of them at toy scale. `bench fetch --suite t3` snapshots the top-N
+# candidates (ID, version, title, abstract) into lock.json; the lead/owner
+# prunes that list to papers implementable at toy scale before the dataset
+# version is frozen, and the scout chooses ONLY from the pruned list.
+#
+# t3 has no hidden tests and no reference solutions: grading uses runtime
+# health, independent goal coverage (bench/rubrics/goal-coverage.md) and the
+# paper-faithfulness rubric. Candidate pruning decisions: REVIEW.md.
+- id: AGB-T3-001
+  suite: t3
+  mode: discovery
+  topic: cs.LG efficient attention
+  window: { since: "2026-07-01", until: "2026-09-30" }
+  prompt: >-
+    Discover a toy-scale efficient attention variant on arXiv within the
+    frozen window (choose only from the pruned candidate list in
+    bench/datasets/t3/lock.json) and implement it as `attention_candidate.py`
+    exposing `def attention(q, k, v)` that computes softmax attention over the
+    last axis for small NumPy arrays, plus a runnable demo in `main.py` that
+    prints output shape and value checks against a naive reference.
+  contract:
+    module: attention_candidate
+    symbols:
+      - "def attention(q, k, v)"
+    allowedDeps: [numpy]
+  judge: { rubric: bench/rubrics/goal-coverage.md }
+  budget: { maxWallClockMin: 60, maxCostUSD: 5.0 }
+  tags: [discovery, attention, cs.LG]
+- id: AGB-T3-002
+  suite: t3
+  mode: discovery
+  topic: cs.IR learned sparse retrieval
+  window: { since: "2026-07-01", until: "2026-09-30" }
+  prompt: >-
+    Discover a toy-scale learned sparse retrieval method on arXiv within the
+    frozen window (choose only from the pruned candidate list in
+    bench/datasets/t3/lock.json) and implement it as `retrieval_candidate.py`
+    exposing `def retrieve(query, corpus, k)` that scores a small in-memory
+    corpus and returns the top-k (index, score) pairs, plus a runnable demo in
+    `main.py` on a tiny hand-written corpus.
+  contract:
+    module: retrieval_candidate
+    symbols:
+      - "def retrieve(query, corpus, k)"
+    allowedDeps: [numpy]
+  judge: { rubric: bench/rubrics/goal-coverage.md }
+  budget: { maxWallClockMin: 60, maxCostUSD: 5.0 }
+  tags: [discovery, retrieval, cs.IR]
+- id: AGB-T3-003
+  suite: t3
+  mode: discovery
+  topic: cs.DS streaming sketches
+  window: { since: "2026-07-01", until: "2026-09-30" }
+  prompt: >-
+    Discover a toy-scale streaming sketch on arXiv within the frozen window
+    (choose only from the pruned candidate list in
+    bench/datasets/t3/lock.json) and implement it as `streaming_sketch.py`
+    exposing `def add(item)` and `def estimate()` that maintains an exact-vs-
+    estimated comparison on a small streamed stream of items, plus a runnable
+    demo in `main.py` that prints estimated and exact values side by side.
+  contract:
+    module: streaming_sketch
+    symbols:
+      - "def add(item)"
+      - "def estimate()"
+    allowedDeps: [numpy]
+  judge: { rubric: bench/rubrics/goal-coverage.md }
+  budget: { maxWallClockMin: 60, maxCostUSD: 5.0 }
+  tags: [discovery, sketches, cs.DS]
+- id: AGB-T3-004
+  suite: t3
+  mode: discovery
+  topic: cs.LG optimizers
+  window: { since: "2026-07-01", until: "2026-09-30" }
+  prompt: >-
+    Discover a toy-scale optimizer on arXiv within the frozen window (choose
+    only from the pruned candidate list in bench/datasets/t3/lock.json) and
+    implement it as `optimizer_candidate.py` exposing `def step(params,
+    grads, state)` that updates a small parameter vector and carries its own
+    state dict, plus a runnable demo in `main.py` that optimizes a quadratic
+    and prints the loss trajectory.
+  contract:
+    module: optimizer_candidate
+    symbols:
+      - "def step(params, grads, state)"
+    allowedDeps: [numpy]
+  judge: { rubric: bench/rubrics/goal-coverage.md }
+  budget: { maxWallClockMin: 60, maxCostUSD: 5.0 }
+  tags: [discovery, optimizers, cs.LG]
