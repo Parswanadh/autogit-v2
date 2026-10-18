@@ -1,0 +1,397 @@
+# AutoGIT-Bench t1 dataset — classic-method paper tasks (BENCHMARK_SPEC §4).
+# All 12 entries land with P5-01.2.1; items 001-004 are fully implemented in
+# this task, 005-012 are filled in by P5-01.2.2/.2.3 (hidden/reference/lock).
+# The prompt of each entry is normative: hidden tests test exactly the pinned
+# semantics. expectedTitle values were live-verified against arXiv once during
+# authoring (AUTOGIT_BENCH_LIVE_FETCH window, 2026-10-17) and frozen; three
+# titles drifted from the contract table and were corrected (002, 005, 011 —
+# see docs/autogit/state/handoffs/P5-01.2.1.md).
+- id: AGB-T1-001
+  suite: t1
+  mode: paper
+  arxiv: { id: "1412.6980", version: "v1", expectedTitle: "Adam: A Method for Stochastic Optimization" }
+  prompt: >-
+    Implement the Adam optimizer update step from Kingma and Ba, "Adam: A Method
+    for Stochastic Optimization" (arXiv:1412.6980v1) in NumPy, in a single flat
+    module `adam.py` exposing exactly one function
+    `adam_step(params, grads, state, lr, beta1, beta2, eps)`. `params` and
+    `grads` are NumPy float arrays of identical shape. `state` is a dict with
+    keys "m" and "v" (NumPy arrays of the same shape, zero-initialised) and "t"
+    (int step counter, 0 before the first call). One call performs exactly one
+    bias-corrected Adam step as in Algorithm 1 of the paper (equations 4-7):
+    t <- t + 1; m <- beta1*m + (1-beta1)*grads; v <- beta2*v + (1-beta2)*grads**2;
+    m_hat = m / (1 - beta1**t); v_hat = v / (1 - beta2**t);
+    new_params = params - lr * m_hat / (sqrt(v_hat) + eps). The function returns
+    the updated parameters as a new NumPy array and leaves `params` unchanged;
+    `state["m"]`, `state["v"]` and `state["t"]` are updated in place so the same
+    state dict is reusable across consecutive steps. No momentum-only variant,
+    no AMSGrad, no weight decay (decoupled weight decay is AGB-T1-002). Only
+    numpy may be imported.
+  contract:
+    module: adam
+    symbols:
+      - "def adam_step(params, grads, state, lr, beta1, beta2, eps) -> np.ndarray"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-001/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [numpy, optimizer, adam, bias-correction]
+- id: AGB-T1-002
+  suite: t1
+  mode: paper
+  arxiv: { id: "1711.05101", version: "v1", expectedTitle: "Fixing Weight Decay Regularization in Adam" }
+  prompt: >-
+    Implement the decoupled-weight-decay optimizer step from Loshchilov and
+    Hutter, "Fixing Weight Decay Regularization in Adam" (arXiv:1711.05101v1,
+    AdamW as defined in section 2 of the paper) in NumPy, in a single flat
+    module `adamw.py` exposing exactly one function
+    `adamw_step(params, grads, state, lr, beta1, beta2, eps, weight_decay)`.
+    `params` and `grads` are NumPy float arrays of identical shape. `state` is a
+    dict with keys "m" and "v" (NumPy arrays of the same shape, zero-initialised)
+    and "t" (int step counter, 0 before the first call). One call performs
+    exactly one AdamW step: (1) decoupled decay first,
+    params1 = params - lr*weight_decay*params; (2) one bias-corrected Adam step
+    (Kingma and Ba Algorithm 1, equations 4-7) applied to params1 with the raw
+    `grads`: t <- t + 1; m <- beta1*m + (1-beta1)*grads;
+    v <- beta2*v + (1-beta2)*grads**2; m_hat = m/(1 - beta1**t);
+    v_hat = v/(1 - beta2**t); new_params = params1 - lr*m_hat/(sqrt(v_hat) + eps).
+    The decay term is applied directly to the weights and is NEVER added to the
+    gradients: "m" and "v" must see only `grads` (this is the decoupling the
+    paper is about). The function returns the updated parameters as a new NumPy
+    array and leaves `params` unchanged; `state` is updated in place and is
+    reusable across steps. weight_decay == 0 must reproduce plain Adam exactly.
+    Only numpy may be imported.
+  contract:
+    module: adamw
+    symbols:
+      - "def adamw_step(params, grads, state, lr, beta1, beta2, eps, weight_decay) -> np.ndarray"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-002/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [numpy, optimizer, adamw, weight-decay]
+- id: AGB-T1-003
+  suite: t1
+  mode: paper
+  arxiv: { id: "1607.06450", version: "v1", expectedTitle: "Layer Normalization" }
+  prompt: >-
+    Implement layer normalization forward and backward from Ba, Kiros and Hinton,
+    "Layer Normalization" (arXiv:1607.06450v1, section 2) in NumPy, in a single
+    flat module `layer_norm.py` exposing exactly two functions.
+    `layer_norm_forward(x, gamma, beta, eps=1e-5) -> (out, cache)`: `x` is a 2-D
+    float array of shape (N, D); `gamma` and `beta` are 1-D float arrays of shape
+    (D,). Statistics are computed per row over the D features of that row using
+    the population variance (divisor D, ddof=0):
+    mean = x.mean(axis=1, keepdims=True); var = x.var(axis=1, keepdims=True);
+    xhat = (x - mean) / sqrt(var + eps); out = gamma*xhat + beta (gamma and beta
+    broadcast over rows). `cache` is a dict with exactly the keys "x", "gamma",
+    "mean", "var" and "xhat" holding the NumPy arrays used above (mean and var
+    keep shape (N, 1)). `layer_norm_backward(dout, cache) -> (dx, dgamma, dbeta)`
+    takes the upstream gradient `dout` with the same shape as `out` and returns
+    exact gradients: per row, with g = gamma*dout, s = sqrt(var + eps),
+    dx = (g - g.mean(axis=1, keepdims=True)
+          - xhat*(g*xhat).mean(axis=1, keepdims=True)) / s;
+    dgamma = (dout*xhat).sum(axis=0); dbeta = dout.sum(axis=0).
+    Both functions must be differentiable-consistent: `layer_norm_backward` is
+    the exact gradient of `layer_norm_forward` (verified by finite differences).
+    Inputs are never modified in place. Only numpy may be imported.
+  contract:
+    module: layer_norm
+    symbols:
+      - "def layer_norm_forward(x, gamma, beta, eps=1e-5) -> (out, cache)"
+      - "def layer_norm_backward(dout, cache) -> (dx, dgamma, dbeta)"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-003/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [numpy, normalization, layer-norm, backward]
+- id: AGB-T1-004
+  suite: t1
+  mode: paper
+  arxiv: { id: "1502.03167", version: "v1", expectedTitle: "Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift" }
+  prompt: >-
+    Implement batch normalization forward and backward from Ioffe and Szegedy,
+    "Batch Normalization: Accelerating Deep Network Training by Reducing
+    Internal Covariate Shift" (arXiv:1502.03167v1, algorithm 1 and section 3) in
+    NumPy, in a single flat module `batch_norm.py` exposing exactly two
+    functions.
+    `batch_norm_forward(x, gamma, beta, running_mean, running_var, training,
+    eps) -> (out, cache)`: `x` is a 2-D float array (N, D); `gamma`, `beta`,
+    `running_mean`, `running_var` are 1-D float arrays of shape (D,);
+    `training` is a bool; `eps` a positive float. Training mode: per-feature
+    batch statistics over axis 0 with the population variance (divisor N,
+    ddof=0): mu = x.mean(axis=0); var2 = x.var(axis=0); xhat = (x - mu) /
+    sqrt(var2 + eps); out = gamma*xhat + beta; the running statistics are then
+    updated IN PLACE, exactly once per call, with fixed momentum 0.1:
+    running_mean <- 0.9*running_mean + 0.1*mu;
+    running_var <- 0.9*running_var + 0.1*var2. Evaluation mode: the running
+    statistics are NOT updated and normalization uses them:
+    xhat = (x - running_mean) / sqrt(running_var + eps); out = gamma*xhat + beta.
+    In both modes `cache` is a dict with exactly the keys "x", "gamma", "mean",
+    "var", "xhat" and "training" where "mean"/"var" are the 1-D statistics used
+    for normalisation (batch statistics in training, the running statistics in
+    evaluation) and "training" echoes the mode flag.
+    `batch_norm_backward(dout, cache) -> (dx, dgamma, dbeta)`: defined for caches
+    produced by a TRAINING-mode forward (backprop through the batch statistics,
+    algorithm 2 of the paper); per feature column j, with g = gamma*dout (column
+    j), s = sqrt(var[j] + eps):
+    dx[:, j] = (g[:, j] - g[:, j].mean()
+                - xhat[:, j]*(g[:, j]*xhat[:, j]).mean()) / s;
+    dgamma = (dout*xhat).sum(axis=0); dbeta = dout.sum(axis=0). For a cache with
+    "training" False (evaluation-mode forward) it must raise ValueError. Inputs
+    are never modified in place except the two running-statistic arrays in
+    training mode. Only numpy may be imported.
+  contract:
+    module: batch_norm
+    symbols:
+      - "def batch_norm_forward(x, gamma, beta, running_mean, running_var, training, eps) -> (out, cache)"
+      - "def batch_norm_backward(dout, cache) -> (dx, dgamma, dbeta)"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-004/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [numpy, normalization, batch-norm, backward]
+- id: AGB-T1-005
+  suite: t1
+  mode: paper
+  arxiv: { id: "1606.08415", version: "v1", expectedTitle: "Bridging Nonlinearities and Stochastic Regularizers with Gaussian Error Linear Units" }
+  prompt: >-
+    Implement the Gaussian Error Linear Unit from Hendrycks and Gimpel,
+    "Bridging Nonlinearities and Stochastic Regularizers with Gaussian Error
+    Linear Units" (arXiv:1606.08415v1, equations 1-3) in NumPy, in a single flat
+    module `gelu.py` exposing exactly two functions.
+    `gelu(x, approximate="none")` elementwise on a float array `x`:
+    approximate="none" is the exact
+    GELU(x) = x * Phi(x) = 0.5*x*(1 + erf(x / sqrt(2))) (equation 1);
+    approximate="tanh" is the tanh approximation from equation 3,
+    0.5*x*(1 + tanh(sqrt(2/pi)*(x + 0.044715*x**3))). `gelu_derivative(x,
+    approximate="none")` returns the exact elementwise derivative:
+    "none" gives phi(x) = exp(-x**2/2) / sqrt(2*pi) (the standard normal pdf);
+    "tanh" gives the exact derivative of the tanh approximation,
+    0.5*(1 + tanh(u)) + 0.5*x*sech(u)**2*sqrt(2/pi)*(1 + 3*0.044715*x**2) with
+    u = sqrt(2/pi)*(x + 0.044715*x**3) and sech(u) = 1/cosh(u). Any
+    `approximate` value other than "none" or "tanh" raises ValueError. Inputs are
+    never modified. Only numpy (and the stdlib math module) may be imported.
+  contract:
+    module: gelu
+    symbols:
+      - "def gelu(x, approximate=\"none\") -> np.ndarray"
+      - "def gelu_derivative(x, approximate=\"none\") -> np.ndarray"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-005/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [numpy, activation, gelu]
+- id: AGB-T1-006
+  suite: t1
+  mode: paper
+  arxiv: { id: "1706.03762", version: "v1", expectedTitle: "Attention Is All You Need" }
+  prompt: >-
+    Implement scaled dot-product attention from Vaswani et al., "Attention Is
+    All You Need" (arXiv:1706.03762v1, section 3.2.1) in NumPy, in a single flat
+    module `attention.py` exposing exactly two functions.
+    `scaled_dot_product_attention(q, k, v, mask=None)`: `q`, `k`, `v` are float
+    arrays of shape (N, T, D) (batch N, sequence length T, head dimension D);
+    `mask` is None or an array broadcastable to (N, T, T) of booleans where True
+    (or nonzero) means "attend" and False (or zero) means "blocked". Scores are
+    q @ k.transpose(0, 2, 1) / sqrt(D); blocked logits are replaced by -1e9
+    BEFORE the row softmax; the output is weights @ v with shape (N, T, D). Rows
+    of the softmax weights sum to 1. A query row whose every key is blocked
+    produces an all-zero output row (and all-zero weights).
+    `multi_head_attention(q, k, v, num_heads, mask=None)`: same inputs plus an
+    int `num_heads` that must divide D (ValueError otherwise); the last axis is
+    split into `num_heads` contiguous heads of size D//num_heads, each head runs
+    `scaled_dot_product_attention` with the same mask, and the per-head outputs
+    are concatenated back along the last axis to shape (N, T, D). Only numpy may
+    be imported.
+  contract:
+    module: attention
+    symbols:
+      - "def scaled_dot_product_attention(q, k, v, mask=None) -> np.ndarray"
+      - "def multi_head_attention(q, k, v, num_heads, mask=None) -> np.ndarray"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-006/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [numpy, attention, transformer]
+- id: AGB-T1-007
+  suite: t1
+  mode: paper
+  arxiv: { id: "2104.09864", version: "v1", expectedTitle: "RoFormer: Enhanced Transformer with Rotary Position Embedding" }
+  prompt: >-
+    Implement rotary position embeddings from Su et al., "RoFormer: Enhanced
+    Transformer with Rotary Position Embedding" (arXiv:2104.09864v1, section 3)
+    in NumPy, in a single flat module `rope.py` exposing exactly one function
+    `apply_rope(x, positions, base=10000.0)`. `x` is a float array of shape (..., T, D)
+    with even `D`; `positions` is an integer array of shape (T,). Feature pairs
+    are ADJACENT coordinates (x[..., 0], x[..., 1]), (x[..., 2], x[..., 3]), ...,
+    pair i uses angle theta_i = positions * base**(-2*i/D) (2*i/D for
+    2i in 0..D-1), and each pair is rotated as
+    (x2i*cos(theta_i) - x2i+1*sin(theta_i), x2i*sin(theta_i) + x2i+1*cos(theta_i))
+    (equation 4 of the paper). The function returns a new array and never
+    modifies `x`; D must be even (ValueError otherwise). Rotation preserves the
+    per-position L2 norm, and for a single head the dot product between rotated
+    query at position m and rotated key at position n depends only on m - n.
+    Only numpy may be imported.
+  contract:
+    module: rope
+    symbols:
+      - "def apply_rope(x, positions, base=10000.0) -> np.ndarray"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-007/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [numpy, rotary-embedding, transformer]
+- id: AGB-T1-008
+  suite: t1
+  mode: paper
+  arxiv: { id: "2106.09685", version: "v1", expectedTitle: "LoRA: Low-Rank Adaptation of Large Language Models" }
+  prompt: >-
+    Implement low-rank adaptation from Hu et al., "LoRA: Low-Rank Adaptation of
+    Large Language Models" (arXiv:2106.09685v1, section 4) in NumPy, in a single
+    flat module `lora.py` exposing exactly one class `LoRALinear(W, r, alpha)`.
+    `W` is the frozen base weight (D_out, D_in); `r` a positive int rank; `alpha`
+    a positive float scaling. The layer keeps `self.W` (never modified by the
+    adapter), `self.A` of shape (r, D_in) initialised i.i.d. standard normal
+    scaled by 1/r (std = 1/r), and `self.B` of shape (D_out, r) initialised to
+    zeros, exactly as in section 4 of the paper (B is zero so the adapter starts
+    as the identity delta). `scaling` is alpha/r. `forward(x)` on input (..., D_in)
+    returns x @ self.W.T + self.scaling * ((x @ self.A.T) @ self.B.T), i.e.
+    W x + scaling * B (A x), as a new array. `merge()` folds the delta into
+    self.W in place (self.W <- self.W + self.scaling * self.B @ self.A) and
+    makes `forward` numerically equal to the merged form; `unmerge()` reverts it
+    exactly (self.W <- self.W - self.scaling * self.B @ self.A). With B all
+    zeros, `forward` must equal the base layer x @ W.T. `merge()` twice without
+    `unmerge()` in between is an error (ValueError), as is `unmerge()` before any
+    merge. Only numpy may be imported.
+  contract:
+    module: lora
+    symbols:
+      - "class LoRALinear(W, r, alpha)"
+      - "forward(x) -> np.ndarray"
+      - "merge() -> None"
+      - "unmerge() -> None"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-008/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [numpy, lora, adaptation]
+- id: AGB-T1-009
+  suite: t1
+  mode: paper
+  arxiv: { id: "1508.07909", version: "v1", expectedTitle: "Neural Machine Translation of Rare Words with Subword Units" }
+  prompt: >-
+    Implement byte pair encoding from Sennrich, Haddow and Birch, "Neural
+    Machine Translation of Rare Words with Subword Units" (arXiv:1508.07909v1,
+    section 3.1 and the running toy example) in pure Python (standard library
+    only), in a single flat module `bpe.py` exposing exactly two functions.
+    `learn_bpe(word_counts, num_merges)`: `word_counts` maps a word string to a
+    positive frequency; every word is first split into characters plus the
+    end-of-word marker "</w>" (so "low" -> ["l", "o", "w", "</w>"]). Each merge
+    step counts adjacent symbol pairs weighted by word frequency, merges the
+    MOST frequent pair, and appends the merged pair to the returned list; ties
+    are broken by lexicographically smallest pair (first symbol, then second).
+    Returns the list of `num_merges` merge pairs as tuples of strings, in merge
+    order. `apply_bpe(word, merges)` returns the symbol list of `word` (same
+    initial character+" </w>" splitting) after applying each merge pair in the
+    given order, leftmost occurrence first, one occurrence per pair per pass as
+    in the algorithm. Example from the paper: with word_counts {"low": 5,
+    "lower": 2, "newest": 6, "widest": 3} the first learned pair is ("e", "s").
+  contract:
+    module: bpe
+    symbols:
+      - "def learn_bpe(word_counts, num_merges) -> list[tuple[str, str]]"
+      - "def apply_bpe(word, merges) -> list[str]"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-009/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [bpe, tokenization, stdlib]
+- id: AGB-T1-010
+  suite: t1
+  mode: paper
+  arxiv: { id: "1708.02002", version: "v1", expectedTitle: "Focal Loss for Dense Object Detection" }
+  prompt: >-
+    Implement focal loss from Lin et al., "Focal Loss for Dense Object
+    Detection" (arXiv:1708.02002v1, equations 1-5) in NumPy, in a single flat
+    module `focal_loss.py` exposing exactly one function
+    `focal_loss(probs, targets, alpha, gamma)`. `probs` is a (N, C) float array
+    of class probabilities (rows already softmax-normalised by the caller);
+    `targets` an int array of shape (N,) with class indices in [0, C);
+    `alpha` in [0, 1] and `gamma` >= 0 floats. Per sample i, with
+    p = probs[i, targets[i]] (clipped to at least 1e-7 before the logarithm),
+    FL(p_t) = -alpha * (1 - p)**gamma * log(p) (equations 1 and 4: the
+    alpha-balanced focal weight of the paper applied to the true-class
+    probability); the function returns the mean over the N samples. With
+    gamma = 0 this equals alpha-weighted mean softmax cross-entropy
+    -alpha*log(p), and with gamma = 0 and alpha = 1 the plain mean
+    cross-entropy. Only numpy may be imported.
+  contract:
+    module: focal_loss
+    symbols:
+      - "def focal_loss(probs, targets, alpha, gamma) -> np.ndarray"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-010/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [numpy, loss, focal]
+- id: AGB-T1-011
+  suite: t1
+  mode: paper
+  arxiv: { id: "1608.03983", version: "v1", expectedTitle: "SGDR: Stochastic Gradient Descent with Restarts" }
+  prompt: >-
+    Implement the cosine annealing schedule with warm restarts from Loshchilov
+    and Hutter, "SGDR: Stochastic Gradient Descent with Restarts"
+    (arXiv:1608.03983v1, section 3, equation 1) in pure Python (standard library
+    only), in a single flat module `sgdr.py` exposing exactly one function
+    `sgdr_lr(epoch, eta_min, eta_max, T_0, T_mult)`. `epoch` is a non-negative
+    float (fractional epochs allowed), `eta_max` > `eta_min` >= 0 floats,
+    `T_0` > 0 the length of the first cycle and `T_mult` >= 1 the cycle-length
+    multiplier. Cycles have lengths T_0, T_0*T_mult, T_0*T_mult**2, ... ; if
+    `epoch` falls in cycle i (cycles concatenated: T_i = T_0*T_mult**i) then
+    with t = (epoch - start_of_cycle_i) / T_i in [0, 1) the schedule is
+    lr = eta_min + (eta_max - eta_min) * (1 + cos(pi * t)) / 2 (equation 1), so
+    lr equals eta_max at every cycle start (t = 0) and approaches eta_min at the
+    end of a cycle. epoch < 0, T_0 <= 0, T_mult < 1 or eta_min > eta_max raise
+    ValueError. Only the standard library (math) may be imported.
+  contract:
+    module: sgdr
+    symbols:
+      - "def sgdr_lr(epoch, eta_min, eta_max, T_0, T_mult) -> float"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-011/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [lr-schedule, cosine-restart, stdlib]
+- id: AGB-T1-012
+  suite: t1
+  mode: paper
+  arxiv: { id: "1907.08610", version: "v1", expectedTitle: "Lookahead Optimizer: k steps forward, 1 step back" }
+  prompt: >-
+    Implement the Lookahead wrapper from Zhang, Lucas, Hinton and Ba, "Lookahead
+    Optimizer: k steps forward, 1 step back" (arXiv:1907.08610v1, algorithm 1)
+    in NumPy, in a single flat module `lookahead.py` exposing exactly one class
+    `Lookahead(inner_step, k=5, alpha=0.5)`. `inner_step(params, grads)` is a
+    callable performing one step of the fast weights optimizer and returning the
+    updated parameters as a new NumPy array; `k` is a positive int sync period;
+    `alpha` in (0, 1] the slow-weight interpolation rate. The instance exposes
+    `self.slow` (NumPy array or None before the first step) and `self.counter`
+    (int, 0 initially). `step(params, grads)` performs exactly one inner step:
+    fast = inner_step(params, grads); counter <- counter + 1; the slow weights
+    are initialised from `params` on the first call; whenever counter % k == 0
+    the slow weights interpolate towards the fast weights
+    (self.slow <- self.slow + alpha*(fast - self.slow)) and the returned array
+    is the interpolated slow weights; on the other calls `step` returns `fast`
+    unchanged and leaves `self.slow` untouched (algorithm 1 of the paper).
+    `params` and `self.slow` are never modified in place. Only numpy may be
+    imported.
+  contract:
+    module: lookahead
+    symbols:
+      - "class Lookahead(inner_step, k=5, alpha=0.5)"
+      - "step(params, grads) -> np.ndarray"
+    allowedDeps: [numpy]
+  hidden: { tests: bench/hidden/AGB-T1-012/test_hidden.py, timeoutSec: 120, passThreshold: 1.0 }
+  judge: { rubric: bench/rubrics/paper-faithfulness.md }
+  budget: { maxWallClockMin: 45, maxCostUSD: 2.0 }
+  tags: [numpy, optimizer, lookahead]
