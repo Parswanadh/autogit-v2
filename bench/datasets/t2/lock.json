@@ -1,0 +1,33 @@
+{
+  "suite": "t2",
+  "tasks": [
+    {
+      "id": "AGB-T2-001",
+      "arxivId": "1503.02531",
+      "version": "v1",
+      "title": "Distilling the Knowledge in a Neural Network",
+      "promptSha256": "9ce5f20f399f894416bded6ace4c120221005bea02fed3fd1be417a6339ea67c"
+    },
+    {
+      "id": "AGB-T2-002",
+      "arxivId": "1608.01350",
+      "version": "v1",
+      "title": "Consistent Hashing with Bounded Loads",
+      "promptSha256": "c80227578532083b1a45beefd87f089259e8b75fe4bf8707ea1a976985d96f8b"
+    },
+    {
+      "id": "AGB-T2-003",
+      "arxivId": "1712.01208",
+      "version": "v1",
+      "title": "The Case for Learned Index Structures",
+      "promptSha256": "f94939ccf7756da08ae10c118ba42362b00c798a4d3624c6084e9e7979b4a4a9"
+    },
+    {
+      "id": "AGB-T2-004",
+      "arxivId": "2205.14135",
+      "version": "v1",
+      "title": "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+      "promptSha256": "9e9c833ea561a6a8927f925e582a5993dd3e4730892eb7cdfb5f4d773379120b"
+    }
+  ]
+}
