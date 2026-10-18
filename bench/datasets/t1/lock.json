@@ -1,0 +1,33 @@
+{
+  "suite": "t1",
+  "tasks": [
+    {
+      "id": "AGB-T1-001",
+      "arxivId": "1412.6980",
+      "version": "v1",
+      "title": "Adam: A Method for Stochastic Optimization",
+      "promptSha256": "5d3e41ef791fccb8642ff4b734284301d9873e2e234a20e303dbc861ec7bfe0d"
+    },
+    {
+      "id": "AGB-T1-002",
+      "arxivId": "1711.05101",
+      "version": "v1",
+      "title": "Fixing Weight Decay Regularization in Adam",
+      "promptSha256": "6a9919ab2df47e8b9736a6a8e1bf2b0878e1171a78f49a084aaff072d75f1bc2"
+    },
+    {
+      "id": "AGB-T1-003",
+      "arxivId": "1607.06450",
+      "version": "v1",
+      "title": "Layer Normalization",
+      "promptSha256": "fd9f7b326ea76b0467494ba646daadfa50b1e0a7e1d048721842e4468a7e53f7"
+    },
+    {
+      "id": "AGB-T1-004",
+      "arxivId": "1502.03167",
+      "version": "v1",
+      "title": "Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift",
+      "promptSha256": "e3d17f5549fb118c7d598951429a8ac1b36165d28f0991b44357cbc373134286"
+    }
+  ]
+}
