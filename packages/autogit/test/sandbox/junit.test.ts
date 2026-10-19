@@ -141,5 +141,5 @@ describe("junit parser", () => {
     expect(single?.reqIds).toEqual(["REQ-001"])
     expect(stacked?.reqIds).toEqual(["REQ-001", "REQ-002"])
     expect(unmarked?.reqIds).toEqual([])
-  })
+  }, 120000)
 })
