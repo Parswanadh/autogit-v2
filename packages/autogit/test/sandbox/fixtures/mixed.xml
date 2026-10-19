@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" tests="4" errors="1" failures="1" skipped="1" time="0.5">
+    <testcase classname="test_mix" name="test_passed" time="0.1"/>
+    <testcase classname="test_mix" name="test_failed" time="0.2">
+      <failure message="assert x == y">Traceback (most recent call last):
+  File "test_mix.py", line 10, in test_failed
+    assert x == y
+AssertionError: assert 1 == 2</failure>
+    </testcase>
+    <testcase classname="test_mix" name="test_errored" time="0.1">
+      <error message="setup boom">RuntimeError: boom</error>
+    </testcase>
+    <testcase classname="test_mix" name="test_skipped" time="0.0">
+      <skipped message="not ready"/>
+    </testcase>
+  </testsuite>
+</testsuites>

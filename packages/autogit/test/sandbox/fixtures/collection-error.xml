@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" tests="1" errors="1" failures="0" skipped="0" time="0.0">
+    <testcase classname="pytest" name="collect tests/acceptance/test_x.py" time="0.0">
+      <error message="import file mismatch">ImportError: cannot import name 'foo'</error>
+    </testcase>
+  </testsuite>
+</testsuites>

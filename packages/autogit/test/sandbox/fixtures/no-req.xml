@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" tests="2" errors="0" failures="0" skipped="0" time="0.05">
+    <testcase classname="test_login" name="test_unmarked" time="0.02"/>
+    <testcase classname="test_login" name="test_other_prop" time="0.03">
+      <properties>
+        <property name="foo" value="bar"/>
+      </properties>
+    </testcase>
+  </testsuite>
+</testsuites>
