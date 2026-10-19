@@ -119,7 +119,7 @@
       "prompt": "{file:./docs/autogit/opencode/agents/implementer.md}",
       "steps": 400,
       "permission": {
-        "task": { "*": "deny", "explore": "allow" },
+        "task": { "*": "deny" },
         "edit": {
           "*docs/autogit/state/tasks.yaml": "deny",
           "*docs/autogit/state/STATUS.md": "deny",
@@ -140,7 +140,7 @@
       "prompt": "{file:./docs/autogit/opencode/agents/reviewer.md}",
       "steps": 100,
       "permission": {
-        "task": { "*": "deny", "explore": "allow" },
+        "task": { "*": "deny" },
         "edit": "deny",
         "bash": {
           "git push*": "deny",
@@ -164,7 +164,7 @@
       "prompt": "{file:./docs/autogit/opencode/agents/reviewer.md}",
       "steps": 100,
       "permission": {
-        "task": { "*": "deny", "explore": "allow" },
+        "task": { "*": "deny" },
         "edit": "deny",
         "bash": {
           "git push*": "deny",
