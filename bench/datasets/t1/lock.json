@@ -28,6 +28,34 @@
       "version": "v1",
       "title": "Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift",
       "promptSha256": "e3d17f5549fb118c7d598951429a8ac1b36165d28f0991b44357cbc373134286"
+    },
+    {
+      "id": "AGB-T1-005",
+      "arxivId": "1606.08415",
+      "version": "v1",
+      "title": "Bridging Nonlinearities and Stochastic Regularizers with Gaussian Error Linear Units",
+      "promptSha256": "4fc86b85e570bd1d7aa09ff6f6b5befbdaeac140f5c3aafea865fbb5cd866c77"
+    },
+    {
+      "id": "AGB-T1-006",
+      "arxivId": "1706.03762",
+      "version": "v1",
+      "title": "Attention Is All You Need",
+      "promptSha256": "86998732720e7740e36af755a20ae1570f30000b3f138914b66ec11602658f77"
+    },
+    {
+      "id": "AGB-T1-007",
+      "arxivId": "2104.09864",
+      "version": "v1",
+      "title": "RoFormer: Enhanced Transformer with Rotary Position Embedding",
+      "promptSha256": "a202322de9f912c17decdba78503237412afa96757d1528173a0bc778c53a721"
+    },
+    {
+      "id": "AGB-T1-008",
+      "arxivId": "2106.09685",
+      "version": "v1",
+      "title": "LoRA: Low-Rank Adaptation of Large Language Models",
+      "promptSha256": "4ebc822e21871391ffdde5741049d5fcf4f848b03015ac1b63959097093af0d7"
     }
   ]
 }
