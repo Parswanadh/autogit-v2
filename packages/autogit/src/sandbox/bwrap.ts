@@ -26,7 +26,16 @@ export class BwrapNetworkRequested extends Error {
 }
 
 export function isBwrapAvailable(): boolean {
-  return Bun.which("bwrap") !== null
+  if (Bun.which("bwrap") === null) return false
+  // Binary present is necessary but not sufficient: the kernel may deny the
+  // user-namespace / network-namespace setup bwrap needs (common in locked-down
+  // containers). Probe once with a minimal sandbox so callers skip cleanly
+  // instead of failing at run time.
+  const probe = Bun.spawnSync(
+    ["bwrap", "--die-with-parent", "--unshare-net", "--ro-bind", "/", "/", "--", "/bin/true"],
+    { stdout: "pipe", stderr: "pipe", timeout: 5000 },
+  )
+  return probe.exitCode === 0
 }
 
 export function buildBwrapArgs(input: {
