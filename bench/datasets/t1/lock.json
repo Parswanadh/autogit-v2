@@ -56,6 +56,34 @@
       "version": "v1",
       "title": "LoRA: Low-Rank Adaptation of Large Language Models",
       "promptSha256": "4ebc822e21871391ffdde5741049d5fcf4f848b03015ac1b63959097093af0d7"
+    },
+    {
+      "id": "AGB-T1-009",
+      "arxivId": "1508.07909",
+      "version": "v1",
+      "title": "Neural Machine Translation of Rare Words with Subword Units",
+      "promptSha256": "321613ac46682eb94e624613090dc4cd5c56bef0f1f484af03fbb0f46d080f74"
+    },
+    {
+      "id": "AGB-T1-010",
+      "arxivId": "1708.02002",
+      "version": "v1",
+      "title": "Focal Loss for Dense Object Detection",
+      "promptSha256": "95b688241f5a4701349fd64db83d44fe7c362f21296390ee73cbf26428edee95"
+    },
+    {
+      "id": "AGB-T1-011",
+      "arxivId": "1608.03983",
+      "version": "v1",
+      "title": "SGDR: Stochastic Gradient Descent with Restarts",
+      "promptSha256": "51a9586e9def30c2d498bc898efa575595221e4ba9eeadc2f4612b0c197b2469"
+    },
+    {
+      "id": "AGB-T1-012",
+      "arxivId": "1907.08610",
+      "version": "v1",
+      "title": "Lookahead Optimizer: k steps forward, 1 step back",
+      "promptSha256": "ab7a85e5cb502f04834aa68fa63fd72b2f910e2329c464fa51729d255514ec02"
     }
   ]
 }
