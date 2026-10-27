@@ -18,7 +18,10 @@ function toRelative(workspace: string, filename: string): string {
 }
 
 export async function detectRuffFatals(ctx: DetectorContext): Promise<Finding[]> {
-  if (Bun.which("ruff", { PATH: process.env.PATH ?? "" }) === null) return []
+  if (Bun.which("ruff", { PATH: process.env.PATH ?? "" }) === null) {
+    console.warn("ruff not found on PATH; skipping ruff detector")
+    return []
+  }
   const workspace = ctx.workspace.replace(/\/+$/, "")
   const timeoutMs = ctx.timeoutMs ?? 30_000
   let result

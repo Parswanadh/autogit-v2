@@ -54,11 +54,11 @@ describe("syntax", () => {
     }
   })
 
-  test("syntax-severity-fatal-row", async () => {
-    if (!Bun.which("python3")) return
+  test.skipIf(!Bun.which("python3"))("syntax-severity-fatal-row", async () => {
     const dir = await workspace({ "bad.py": "def f(\n" })
     try {
       const findings = await detectSyntaxErrors({ workspace: dir })
+      expect(findings.length).toBeGreaterThan(0)
       expect(findings.every((f) => f.severity === "fatal")).toBe(true)
     } finally {
       await rm(dir, { recursive: true, force: true })

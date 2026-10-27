@@ -74,8 +74,20 @@ describe("ruff", () => {
   })
 
   test("ruff-severity-fatal-row", async () => {
-    if (!Bun.which("ruff")) {
-      // covered by fake path above; skip when no real ruff
+    const dir = await workspace({ "bad.py": "print(foo)\n" })
+    const target = join(dir, "bad.py")
+    const body = `#!/bin/sh\nprintf '[{"code":"F821","message":"Undefined name foo","filename":"${target}","location":{"row":1,"column":7}}]'\nexit 1\n`
+    const bin = await makeFakeRuff(dir, body)
+    const orig = process.env.PATH
+    process.env.PATH = bin + ":" + orig
+    try {
+      const findings = await detectRuffFatals({ workspace: dir })
+      expect(findings.length).toBeGreaterThan(0)
+      expect(findings.every((f) => f.severity === "fatal")).toBe(true)
+    } finally {
+      process.env.PATH = orig
+      await rm(dir, { recursive: true, force: true })
+      await rm(bin, { recursive: true, force: true })
     }
   })
 })

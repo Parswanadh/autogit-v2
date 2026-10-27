@@ -1,6 +1,8 @@
 // Shared types for static detectors (P3-05). Keep minimal and stable: later
 // detector batches (.5.2/.5.3) build on these.
 // TODO(P3-07): unify `Finding` with `src/artifacts/build.ts` `Finding` if needed.
+// `code` is the canonical field (see artifacts `Finding.code`); `rule` is a
+// detector-side alias that some detectors populate with the same value.
 import type { Finding as ArtifactFinding } from "../../artifacts/build"
 
 export interface WorkspaceFile {
