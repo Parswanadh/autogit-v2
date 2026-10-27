@@ -23,11 +23,11 @@ _None._
 | Task | Title | Status | Owner / branch |
 |---|---|---|---|
 | P0-11 | Phase 0 exit — owner acceptance and tag v0.0.0 | review | claude-lead / main |
-| P2-07 | consensus fn + router integration | in_progress | autogit-lead / p2-07-consensus |
-| P3-03 | bwrap backend and network policy (docker is stretch) | in_progress | autogit-lead / p3-03-bwrap |
+| P2-07 | consensus fn + router integration | review | autogit-lead / p2-07-consensus |
+| P3-03 | bwrap backend and network policy (docker is stretch) | review | autogit-lead / p3-03-bwrap |
 | P3-04 | JUnit parser + req marker plugin | review | autogit-lead / p3-04-junit |
-| P3-05.1 | Exec detectors (syntax, ruff) | in_progress | autogit-lead / p3-05-1-exec |
-| P3-06 | Entry-point runner (cli/server) | in_progress | autogit-lead / p3-06-entry |
+| P3-05.1 | Exec detectors (syntax, ruff) | review | autogit-lead / p3-05-1-exec |
+| P3-06 | Entry-point runner (cli/server) | review | autogit-lead / p3-06-entry |
 | P5-01.2.3 | t1 items 009-012 hidden + reference | review | autogit-lead / p5-01-2c |
 
 ## Ready
