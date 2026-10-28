@@ -23,8 +23,8 @@ _None._
 | Task | Title | Status | Owner / branch |
 |---|---|---|---|
 | P0-11 | Phase 0 exit — owner acceptance and tag v0.0.0 | review | claude-lead / main |
-| P3-08.1 | sandbox_run + sandbox_tests tools | in_progress | autogit-lead / p3-08-1-sandbox-tools |
-| P3-08.2 | workspace_tree tool | in_progress | autogit-lead / p3-08-2-workspace-tree |
+| P3-08.1 | sandbox_run + sandbox_tests tools | review | autogit-lead / p3-08-1-sandbox-tools |
+| P3-08.2 | workspace_tree tool | review | autogit-lead / p3-08-2-workspace-tree |
 
 ## Ready
 
