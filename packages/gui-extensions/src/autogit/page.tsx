@@ -1,4 +1,4 @@
-import { For, Show, createMemo } from "solid-js"
+import { For, Show, createMemo, createSignal } from "solid-js"
 import { useExtension, type Live, type IpcClient } from "../sdk"
 import { fromRpcGet, type RunProgress } from "./progress-data"
 import type { AutogitProgress } from "./contract"
@@ -18,16 +18,46 @@ export default function AutogitPage(props: {
     return undefined
   }
 
-  const data = createMemo<RunProgress | undefined>(() => {
+  const [data, setData] = createSignal<RunProgress | undefined>(undefined)
+
+  createMemo(() => {
     const c = client()
-    if (!c) return undefined
-    try {
-      // We don't actually call here - just show mapping structure
-      // Real implementation would load from selected run
-      return undefined
-    } catch {
+    if (!c) {
+      setData(undefined)
       return undefined
     }
+    try {
+      // Attempt to load latest run via list/get when available
+      const listPromise = (c as any).list?.() as Promise<any> | undefined
+      if (listPromise) {
+        void listPromise
+          .then((res) => {
+            const runs = res?.runs ?? res
+            const first = Array.isArray(runs) ? runs[0] : undefined
+            const runId = first?.runId ?? first?.id
+            if (!runId) {
+              setData(undefined)
+              return
+            }
+            const getPromise = (c as any).get?.({ runId }) as Promise<any> | undefined
+            if (!getPromise) {
+              setData(undefined)
+              return
+            }
+            return getPromise.then((out) => {
+              if (out) setData(fromRpcGet(out as any))
+              else setData(undefined)
+            })
+          })
+          .catch(() => setData(undefined))
+        return undefined
+      }
+    } catch {
+      setData(undefined)
+      return undefined
+    }
+    setData(undefined)
+    return undefined
   })
 
   return (

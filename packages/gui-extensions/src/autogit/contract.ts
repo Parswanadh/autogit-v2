@@ -6,7 +6,7 @@ export const AutogitProgress = Ipc.define({
   state: Schema.Struct({ runId: Schema.String, status: Schema.String, updatedAt: Schema.Number }),
   methods: {
     get: { input: Schema.Struct({ runId: Schema.String }), output: Schema.Unknown },
-    list: { output: Schema.Array(Schema.Unknown) },
+    list: { output: Schema.Struct({ runs: Schema.Array(Schema.Unknown) }) },
   },
   events: { run: Schema.Unknown },
 })

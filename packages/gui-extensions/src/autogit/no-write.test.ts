@@ -9,8 +9,16 @@ test("NoWriteCallsInExtension", async () => {
     if (!file.endsWith(".ts") && !file.endsWith(".tsx")) continue
     if (file.includes(".test.")) continue
     const content = await readFile(path.join(dir, file), "utf8")
-    // Look for write methods - start/resume/pause/cancel should not appear as method calls
-    const writePatterns = [/\bstart\s*\(/, /\bresume\s*\(/, /\bpause\s*\(/, /\bcancel\s*\(/]
+    const writePatterns = [
+      /\bstart\s*\(/,
+      /\bresume\s*\(/,
+      /\bpause\s*\(/,
+      /\bcancel\s*\(/,
+      /\.start\s*\(/,
+      /\.resume\s*\(/,
+      /\.pause\s*\(/,
+      /\.cancel\s*\(/,
+    ]
     for (const pattern of writePatterns) {
       if (pattern.test(content) && !content.includes("// allowlisted")) {
         throw new Error(`Write method call found in ${file}`)

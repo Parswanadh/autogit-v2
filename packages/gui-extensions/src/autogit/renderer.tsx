@@ -11,10 +11,18 @@ const setup: Setup<typeof definition> = (ctx) => {
   ctx.add(Panel, {
     id: "progress",
     region: "side",
-    list: ({ open }) => ({ title: ctx.t("panel.title"), open: () => open("progress") }),
+    list: (input: any) => [
+      {
+        id: "autogit:progress",
+        get title() {
+          return ctx.t("panel.title")
+        },
+        open: (session: any, options?: any) => layout.open("autogit:progress", session, options),
+      },
+    ],
     render: (props) => (
       <Suspense>
-        <Page progress={() => ctx.uses.progress()} session={props.session} />
+        <Page progress={ctx.uses.progress as any} session={props.session} />
       </Suspense>
     ),
   })
@@ -27,7 +35,7 @@ const setup: Setup<typeof definition> = (ctx) => {
     get group() {
       return ctx.t("command.category")
     },
-    run: () => layout.openPanel("autogit.progress"),
+    run: () => layout.open("autogit:progress", (ctx as any).sessions?.current?.() as any),
   })
 }
 
