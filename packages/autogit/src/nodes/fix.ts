@@ -5,7 +5,7 @@
 // therefore owns input selection types, prompt rendering, the node's deterministic semantic
 // checks (`checkFixReport`), and the fix commit message helper. Execution belongs to the
 // executor (P1-07) and routing to the routers (P1-08).
-import { planHash } from "../engine/signature.js"
+
 
 export type FixMode = "plan" | "review"
 

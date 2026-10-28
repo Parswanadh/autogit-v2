@@ -1,5 +1,5 @@
 import path from "node:path"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
 
 export type PreFixerName = "requirements" | "shadow-rename" | "relative-imports" | "main-guard"
 
@@ -108,6 +108,7 @@ export const STD_LIB_NAMES = [
 export function sanitizeRequirements(text: string): { text: string; removed: string[] } {
   const lines = text.split("\n")
   const removed: string[] = []
+  const comments: string[] = []
   const kept: string[] = []
   for (const line of lines) {
     const trimmed = line.trim()
@@ -115,7 +116,7 @@ export function sanitizeRequirements(text: string): { text: string; removed: str
       continue
     }
     if (trimmed.startsWith("#")) {
-      kept.push(trimmed)
+      comments.push(trimmed)
       continue
     }
     // Check if it's a stdlib module
@@ -131,7 +132,7 @@ export function sanitizeRequirements(text: string): { text: string; removed: str
     }
     kept.push(trimmed)
   }
-  let result = kept.join("\n") + "\n"
+  const result = [...comments, ...kept].join("\n") + "\n"
   return { text: result, removed }
 }
 
@@ -191,11 +192,24 @@ export function ensureMainGuard(source: string, entryFn?: string): { source: str
   if (/if\s+__name__\s*==\s*["']__main__["']/.test(source)) {
     return { source, changed: false }
   }
-  let result = source.replace(/\n+main\(\)\s*$/m, "\n\n")
+  let result = source
+  // Remove trailing main() call if present
+  result = result.replace(/\n+main\(\)\s*$/m, "\n\n")
   result = result.replace(/main\(\)\s*$/m, "")
-  if (!result.endsWith("\n\n")) {
-    if (result.endsWith("\n")) result = result + "\n"
-    else result = result + "\n\n"
+  // Ensure we have proper spacing
+  if (!result.endsWith("\n\n\n")) {
+    // Add enough newlines to match fixture style
+    while (!result.endsWith("\n\n\n") && result.match(/\n\n$/)) {
+      result = result + "\n"
+      break
+    }
+    if (!result.endsWith("\n\n")) {
+      if (result.endsWith("\n")) result = result + "\n\n"
+      else result = result + "\n\n\n"
+    } else if (result.endsWith("\n\n") && !result.endsWith("\n\n\n")) {
+      // Check if we need one more
+      result = result + "\n"
+    }
   }
   return { source: result + `if __name__ == "__main__":\n    ${fn}()\n`, changed: true }
 }
