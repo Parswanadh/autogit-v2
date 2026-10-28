@@ -23,10 +23,10 @@ _None._
 | Task | Title | Status | Owner / branch |
 |---|---|---|---|
 | P0-11 | Phase 0 exit — owner acceptance and tag v0.0.0 | review | claude-lead / main |
-| P3-09 | test_author node + red-check + freeze | in_progress | autogit-lead / p3-09-test-author |
+| P3-09 | test_author node + red-check + freeze | review | autogit-lead / p3-09-test-author |
 | P3-12 | diagnose node + plan dedup/escalation | review | autogit-lead / p3-12-diagnose |
 | P5-05 | TUI pipeline progress panel + storybook story | review | autogit-lead / p5-05-tui-panel |
-| P6-02 | Performance: parallel env warmup, cache GC | in_progress | autogit-lead / p6-02-perf |
+| P6-02 | Performance: parallel env warmup, cache GC | review | autogit-lead / p6-02-perf |
 
 ## Ready
 
