@@ -23,7 +23,7 @@ _None._
 | Task | Title | Status | Owner / branch |
 |---|---|---|---|
 | P0-11 | Phase 0 exit — owner acceptance and tag v0.0.0 | review | claude-lead / main |
-| P3-07 | verify node + VerificationReport + signature | in_progress | autogit-lead / p3-07-verify |
+| P3-07 | verify node + VerificationReport + signature | review | autogit-lead / p3-07-verify |
 
 ## Ready
 
