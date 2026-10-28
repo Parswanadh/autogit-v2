@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
-import { access, mkdir, mkdtemp, rm } from "node:fs/promises"
-import { join } from "node:path"
+import { access, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises"
+import { join, resolve } from "node:path"
 import { tmpdir as osTmpdir } from "node:os"
 
 export interface EnsureEnvInput {
@@ -15,6 +15,26 @@ export interface EnsuredEnv {
   dir: string
   reused: boolean
   pythonPath: string
+}
+
+export interface WarmupEnvsInput {
+  cacheDir: string
+  specs: readonly { pythonVersion: string; requirementsText: string }[]
+  installTimeoutMs: number
+  concurrency: number
+}
+
+export interface GcEnvCacheInput {
+  cacheDir: string
+  maxEntries?: number
+  maxAgeMs?: number
+  dryRun?: boolean
+}
+
+export interface GcEnvCacheResult {
+  removed: string[]
+  kept: string[]
+  freedBytes: number
 }
 
 export class EnvInstallTimeout extends Error {
@@ -134,4 +154,134 @@ export async function ensureEnv(input: EnsureEnvInput): Promise<EnsuredEnv> {
     throw new Error(`uv venv did not produce pyvenv.cfg in ${dir}`)
   }
   return { key, dir, reused: false, pythonPath }
+}
+
+function clampConcurrency(concurrency: number): number {
+  if (Number.isNaN(concurrency)) return 4
+  if (concurrency < 1) return 1
+  if (concurrency > 8) return 8
+  return Math.floor(concurrency)
+}
+
+export async function warmupEnvs(input: WarmupEnvsInput): Promise<EnsuredEnv[]> {
+  const concurrency = clampConcurrency(input.concurrency ?? 4)
+  const installTimeoutMs = input.installTimeoutMs ?? 300_000
+  const specs = input.specs
+  const results: EnsuredEnv[] = new Array(specs.length)
+  let index = 0
+
+  const workers = Array.from({ length: Math.min(concurrency, specs.length) }, async () => {
+    while (true) {
+      const current = index++
+      if (current >= specs.length) break
+      const spec = specs[current]
+      const ensured = await ensureEnv({
+        cacheDir: input.cacheDir,
+        pythonVersion: spec.pythonVersion,
+        requirementsText: spec.requirementsText,
+        installTimeoutMs,
+      })
+      results[current] = ensured
+    }
+  })
+
+  await Promise.all(workers)
+  return results
+}
+
+
+
+export async function gcEnvCache(input: GcEnvCacheInput): Promise<GcEnvCacheResult> {
+  const cacheDir = resolve(input.cacheDir)
+  const envsDir = resolve(join(cacheDir, "envs"))
+
+  const maxAgeMs = input.maxAgeMs ?? Number.POSITIVE_INFINITY
+  const maxEntries = input.maxEntries ?? Number.POSITIVE_INFINITY
+  const dryRun = input.dryRun ?? false
+
+  const removed: string[] = []
+  const kept: string[] = []
+
+  let entries: string[] = []
+  try {
+    entries = await readdir(envsDir)
+  } catch {
+    return { removed: [], kept: [], freedBytes: 0 }
+  }
+
+  const candidates: Array<{ key: string; dir: string; mtime: number; size: number }> = []
+
+  for (const entry of entries) {
+    if (entry.includes("..") || entry.includes("/") || entry.includes("\\")) continue
+    const dir = resolve(join(envsDir, entry))
+    if (!dir.startsWith(envsDir + "/") && dir !== envsDir) continue
+    if (!dir.startsWith(cacheDir + "/") && dir !== cacheDir) continue
+    try {
+      const s = await stat(dir)
+      if (!s.isDirectory()) continue
+      candidates.push({ key: entry, dir, mtime: s.mtimeMs, size: 0 })
+    } catch {
+      // skip
+    }
+  }
+
+  const toRemoveByAge = new Set<string>()
+  const now = Date.now()
+  for (const c of candidates) {
+    if (maxAgeMs !== Number.POSITIVE_INFINITY && now - c.mtime > maxAgeMs) {
+      // never remove if pyvenv.cfg was touched within retention window? brief says "never removes an env whose <dir>/pyvenv.cfg was touched within the retention window"
+      try {
+        const cfg = await stat(join(c.dir, "pyvenv.cfg"))
+        if (now - cfg.mtimeMs <= maxAgeMs) {
+          continue
+        }
+      } catch {
+        // if no cfg, maybe treat as stale? but safer to be conservative
+      }
+      toRemoveByAge.add(c.key)
+    }
+  }
+
+  let toRemoveKeys = new Set<string>(toRemoveByAge)
+
+  if (maxEntries !== Number.POSITIVE_INFINITY) {
+    // LRU by mtime when exceeded - remove oldest beyond maxEntries (keeping newest)
+    if (candidates.length - toRemoveKeys.size > maxEntries) {
+      const sorted = [...candidates]
+        .filter((c) => !toRemoveKeys.has(c.key))
+        .sort((a, b) => a.mtime - b.mtime) // oldest first
+      const excess = candidates.length - toRemoveKeys.size - maxEntries
+      for (let i = 0; i < excess; i++) {
+        const c = sorted[i]
+        try {
+          const cfg = await stat(join(c.dir, "pyvenv.cfg"))
+          if (maxAgeMs !== Number.POSITIVE_INFINITY && now - cfg.mtimeMs <= maxAgeMs) {
+            continue
+          }
+        } catch {
+          // ok to remove if following LRU rules
+        }
+        toRemoveKeys.add(c.key)
+      }
+    }
+  }
+
+  for (const c of candidates) {
+    if (toRemoveKeys.has(c.key)) {
+      if (!dryRun) {
+        try {
+          await rm(c.dir, { recursive: true, force: true })
+        } catch {
+          // ignore
+        }
+      }
+      removed.push(c.key)
+    } else {
+      kept.push(c.key)
+    }
+  }
+
+  removed.sort()
+  kept.sort()
+  return { removed, kept, freedBytes: 0 }
 }
