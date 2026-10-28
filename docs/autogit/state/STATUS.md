@@ -23,8 +23,8 @@ _None._
 | Task | Title | Status | Owner / branch |
 |---|---|---|---|
 | P0-11 | Phase 0 exit — owner acceptance and tag v0.0.0 | review | claude-lead / main |
-| P2-08 | select node + deterministic fallback | in_progress | autogit-lead / p2-08-select |
-| P3-05.2 | Structural detectors (shadow, cycles, relative, input) | in_progress | autogit-lead / p3-05-2-structural |
+| P2-08 | select node + deterministic fallback | review | autogit-lead / p2-08-select |
+| P3-05.2 | Structural detectors (shadow, cycles, relative, input) | review | autogit-lead / p3-05-2-structural |
 
 ## Ready
 
