@@ -1,9 +1,7 @@
 import path from "node:path"
 import { Effect, Schema } from "effect"
 import { Tool } from "@opencode/schema/tool"
-import type { ToolEditor } from "@opencode/plugin/effect/tool"
 import { resolveSandboxContext, type SandboxDeps } from "./sandbox-context.js"
-import { makeSandboxTestsTool } from "./sandbox-tests.js"
 
 export const SandboxRunInput = Schema.Struct({
   command: Schema.String,
@@ -86,11 +84,3 @@ export function makeSandboxRunTool(deps: SandboxDeps): Tool.Info<typeof SandboxR
 
 // Re-export for convenience so consumers can import everything from one module.
 export { makeSandboxTestsTool } from "./sandbox-tests.js"
-
-export function registerSandboxTools(
-  editor: Pick<ToolEditor, "add">,
-  deps: SandboxDeps,
-): void {
-  editor.add(makeSandboxRunTool(deps))
-  editor.add(makeSandboxTestsTool(deps))
-}
