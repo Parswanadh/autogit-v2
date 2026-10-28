@@ -24,7 +24,7 @@ _None._
 |---|---|---|---|
 | P0-11 | Phase 0 exit — owner acceptance and tag v0.0.0 | review | claude-lead / main |
 | P3-10 | implement node + coder agent | review | autogit-lead / p3-10-implement |
-| P3-13 | fix node + 4 deterministic pre-fixers | in_progress | autogit-lead / p3-13-fix |
+| P3-13 | fix node + 4 deterministic pre-fixers | review | autogit-lead / p3-13-fix |
 | P5-06 | (Optional) web/desktop gui-extension | review | autogit-lead / p5-06-gui |
 
 ## Ready
