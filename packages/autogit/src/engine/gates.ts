@@ -64,6 +64,12 @@ export interface PublishGateInput {
   secretScanClean: boolean
 }
 
+export type PublishGateClause = "verdict" | "quality" | "coverage" | "critical" | "fallback" | "secrets"
+export interface PublishGateReason {
+  allowed: boolean
+  failed: ReadonlyArray<PublishGateClause>
+}
+
 // PRD §7.4 publish gate: all seven conjuncts must hold; thresholds use ≥.
 export function publishGate(input: PublishGateInput): boolean {
   return (
@@ -75,6 +81,17 @@ export function publishGate(input: PublishGateInput): boolean {
     !input.goalFallback &&
     input.secretScanClean
   )
+}
+
+export function publishGateReason(input: PublishGateInput): PublishGateReason {
+  const failed: Array<PublishGateClause> = []
+  if (input.verdict !== "pass") failed.push("verdict")
+  if (input.overall < input.qualityThreshold) failed.push("quality")
+  if (input.coverage < input.goalCoverageThreshold) failed.push("coverage")
+  if (input.openCriticalIssues !== 0) failed.push("critical")
+  if (input.qualityFallback || input.goalFallback) failed.push("fallback")
+  if (!input.secretScanClean) failed.push("secrets")
+  return { allowed: failed.length === 0, failed }
 }
 
 // PRD §7.4: consensus score = mean(accept=1, revise=0.5, reject=0); no

@@ -1,8 +1,8 @@
 import { createHash } from "crypto"
 import { describe, expect, test } from "bun:test"
 import { isBudgetExhausted, isVisitCapExceeded, visitCap } from "../../src/engine/budget.js"
-import { consensusScore, goalCoverage, publishGate, qualityOverall, verificationVerdict } from "../../src/engine/gates.js"
-import type { PublishGateInput, VerifyInput } from "../../src/engine/gates.js"
+import { consensusScore, goalCoverage, publishGate, publishGateReason, qualityOverall, verificationVerdict } from "../../src/engine/gates.js"
+import type { PublishGateInput, PublishGateClause, VerifyInput } from "../../src/engine/gates.js"
 import { canonicalJson, failureSignature, planHash } from "../../src/engine/signature.js"
 
 const loop = {
@@ -242,5 +242,53 @@ describe("quality, coverage, and publish gate (PRD §7.4)", () => {
 
   test("publish gate fail when secret scan not clean", () => {
     expect(publishGate({ ...publishInput, secretScanClean: false })).toBe(false)
+  })
+
+  test("PublishGateAllTruePasses", () => {
+    expect(publishGate(publishInput)).toBe(true)
+  })
+
+  test("PublishGateFailsOnVerdict", () => {
+    expect(publishGate({ ...publishInput, verdict: "fail" })).toBe(false)
+  })
+
+  test("PublishGateFailsOnQuality", () => {
+    expect(publishGate({ ...publishInput, overall: 6.9 })).toBe(false)
+  })
+
+  test("QualityAtThresholdPasses", () => {
+    expect(publishGate({ ...publishInput, overall: 7 })).toBe(true)
+  })
+
+  test("PublishGateFailsOnCoverage", () => {
+    expect(publishGate({ ...publishInput, coverage: 0.79 })).toBe(false)
+  })
+
+  test("CoverageAtThresholdPasses", () => {
+    expect(publishGate({ ...publishInput, coverage: 0.8 })).toBe(true)
+  })
+
+  test("PublishGateFailsOnCritical", () => {
+    expect(publishGate({ ...publishInput, openCriticalIssues: 1 })).toBe(false)
+  })
+
+  test("PublishGateFailsOnQualityFallback", () => {
+    expect(publishGate({ ...publishInput, qualityFallback: true })).toBe(false)
+  })
+
+  test("PublishGateFailsOnGoalFallback", () => {
+    expect(publishGate({ ...publishInput, goalFallback: true })).toBe(false)
+  })
+
+  test("PublishGateFailsOnSecrets", () => {
+    expect(publishGate({ ...publishInput, secretScanClean: false })).toBe(false)
+  })
+
+  test("PublishGateReasonNamesFailedClauses", () => {
+    const res = publishGateReason({ ...publishInput, verdict: "fail", overall: 6.5, secretScanClean: false })
+    expect(res.allowed).toBe(false)
+    expect(res.failed).toContain("verdict")
+    expect(res.failed).toContain("quality")
+    expect(res.failed).toContain("secrets")
   })
 })
