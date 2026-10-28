@@ -1,0 +1,10 @@
+os
+sys==3.11
+json
+torch==2.0.0
+tensorflow==2.13.0
+numpy==1.16.0
+requests==2.28.0
+flask==2.2.0
+# comment
+urllib3>=1.26
