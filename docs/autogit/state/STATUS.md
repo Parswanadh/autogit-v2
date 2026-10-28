@@ -23,9 +23,9 @@ _None._
 | Task | Title | Status | Owner / branch |
 |---|---|---|---|
 | P0-11 | Phase 0 exit — owner acceptance and tag v0.0.0 | review | claude-lead / main |
-| P3-11 | review node + review-mode fix routing | in_progress | autogit-lead / p3-11-review |
+| P3-11 | review node + review-mode fix routing | review | autogit-lead / p3-11-review |
 | P3-14 | Stagnation + bestSha rollback integration | in_progress | autogit-lead / p3-14-stagnation |
-| P4-07 | Lessons memory (signature → successful fix) injected into diagnose/fix | in_progress | autogit-lead / p4-07-lessons |
+| P4-07 | Lessons memory (signature → successful fix) injected into diagnose/fix | review | autogit-lead / p4-07-lessons |
 
 ## Ready
 
