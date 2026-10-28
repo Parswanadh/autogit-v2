@@ -8,7 +8,8 @@
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
-    "./dataset": "./src/dataset/index.ts"
+    "./dataset": "./src/dataset/index.ts",
+    "./minimal": "./src/minimal/index.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit -p tsconfig.test.json",
