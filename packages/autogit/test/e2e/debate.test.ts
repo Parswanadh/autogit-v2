@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { Effect } from "effect"
@@ -25,6 +25,7 @@ import { makeSubmitTool, runStoreSubmitDeps, submitDefinitions } from "../../src
 import type { NodeContext } from "../../src/nodes/context.js"
 import { buildProposePrompt } from "../../src/nodes/propose.js"
 import { critiqueKeys } from "../../src/nodes/critique.js"
+import { routeConsensus, runConsensus } from "../../src/nodes/consensus.js"
 import { emptyResearchDossier } from "../../src/nodes/research.js"
 import type { ResearchDossier } from "../../src/artifacts/research.js"
 
@@ -46,7 +47,7 @@ interface DebateState {
   round1Critiques: Map<string, unknown[]>
   critiqueKeyMap: Map<string, { reviewer: string; proposalId: string; round: number }>
   proposePromptLog: string[]
-  consensusVisits: number
+  consensusRoutes: string[]
   selectedProposalId: string | null
   promptLog: string[]
 }
@@ -77,7 +78,7 @@ async function makeEnv(researchEnabled: boolean) {
     round1Critiques: new Map(),
     critiqueKeyMap: new Map(),
     proposePromptLog: [],
-    consensusVisits: 0,
+    consensusRoutes: [],
     selectedProposalId: null,
     promptLog: [],
   }
@@ -381,12 +382,20 @@ function supervisorDeps(env: Awaited<ReturnType<typeof makeEnv>>, order: string[
       if (cur === "propose") return { to: "critique", reason: "propose → critique" }
       if (cur === "critique") return { to: "consensus", reason: "critique → consensus" }
       if (cur === "consensus") {
-        state.consensusVisits++
-        if (state.consensusVisits <= 1) {
-          // round1 below threshold → propose round2
-          return { to: "propose", reason: "consensus: continuing debate → propose (round + 1)" }
+        const round = state.proposeRound
+        // Round 1 scores below the 0.7 threshold → continue; round 2 meets it → select.
+        const score = round <= 1 ? 0.4 : 0.8
+        const routing = routeConsensus({
+          score,
+          round,
+          proposalsThisRound: 3,
+          policy: { threshold: 0.7, maxRounds: 2, minProposals: 2 },
+        })
+        state.consensusRoutes.push(routing.reason)
+        if (routing.to === "propose") {
+          return { to: "propose", reason: routing.reason }
         }
-        return { to: "select", reason: "consensus: score ≥ threshold → select" }
+        return { to: "select", reason: routing.reason }
       }
       if (cur === "select") return { to: "terminal", reason: "select done" }
       return { to: "terminal", reason: "default terminal" }
@@ -431,6 +440,11 @@ describe("debate E2E", () => {
       const routes = events.filter((e) => e.type === "route.decided").map((e) => `${e.payload.from}→${e.payload.to}`)
       expect(routes).toContain("consensus→propose")
       expect(routes).toContain("consensus→select")
+      const routeReasons = events.filter((e) => e.type === "route.decided").map((e) => e.payload.reason)
+      expect(routeReasons).toContain("consensus.continue")
+      expect(routeReasons).toContain("consensus.score_met")
+      expect(state.consensusRoutes).toContain("consensus.continue")
+      expect(state.consensusRoutes).toContain("consensus.score_met")
 
       // proposal ids differ between rounds with revisesProposalId
       for (const key of PERSPECTIVES) {
@@ -441,22 +455,30 @@ describe("debate E2E", () => {
         expect(r1).not.toBe(r2)
       }
 
-      // round-2 propose prompt contains own r1 proposal id + critique text
+      // every round-2 propose prompt contains that agent's own r1 proposal id + addressed critiques
       expect(state.proposePromptLog.length).toBeGreaterThan(0)
-      const prompt = state.proposePromptLog[0]
-      const someR1Id = [...state.round1ProposalIds.values()][0]
-      expect(prompt).toContain(someR1Id)
-      expect(prompt).toContain("revise")
+      expect(state.proposePromptLog.length).toBe(PERSPECTIVES.length)
+      for (const prompt of state.proposePromptLog) {
+        const persp = PERSPECTIVES.find((p) => prompt.includes(`## Perspective\n\n${p}`))
+        expect(persp).toBeDefined()
+        const r1Id = state.round1ProposalIds.get(persp as string)
+        expect(r1Id).toBeDefined()
+        expect(prompt).toContain(r1Id as string)
+        const crits = state.round1Critiques.get(r1Id as string)
+        expect(crits).toBeDefined()
+        expect(prompt).toContain(JSON.stringify(crits))
+        expect(prompt).toContain("revise")
+      }
 
       // selection proposalId is one of submitted proposal ids
       const allProposalIds = [...state.round1ProposalIds.values(), ...state.round2ProposalIds.values()]
-      // read selection artifact
-      const selectionFiles = await Bun.file(path.join(runDir, "artifacts", "select", "0.json")).exists()
-      // select may not write artifact ref? runAgentNode writes node.submitted with artifactRef. Check if file exists
-      if (selectionFiles) {
-        const sel = await Bun.file(path.join(runDir, "artifacts", "select", "0.json")).json() as { proposalId: string }
-        expect(allProposalIds).toContain(sel.proposalId)
-      }
+      // selection artifact must exist and its proposalId must be one of the submitted proposal ids
+      const selectDir = path.join(runDir, "artifacts", "select")
+      const selectFiles = await readdir(selectDir)
+      const selectFile = selectFiles.find((f) => f.endsWith(".json"))
+      expect(selectFile).toBeDefined()
+      const sel = (await Bun.file(path.join(selectDir, selectFile as string)).json()) as { proposalId: string }
+      expect(allProposalIds).toContain(sel.proposalId)
 
       // fold(events.jsonl) deep-equals run.json
       const folded = foldEvents(events)
@@ -475,9 +497,24 @@ describe("debate E2E", () => {
       expect(order.filter((n) => n === "propose")).toHaveLength(2)
       expect(order.filter((n) => n === "select")).toHaveLength(1)
 
-      // no self-critique: check critique artifacts? We didn't persist critique artifacts per key? runFanout writes them. Let's just assert critique keys have no self.
-      // Reconstruct: for each perspective pair, reviewer !== proposal perspective. Already by construction.
-      expect(true).toBe(true)
+      // scan critique artifacts: no critique may review its own proposal's perspective
+      const proposalPerspective = new Map<string, string>()
+      const proposeDir = path.join(runDir, "artifacts", "propose")
+      for (const f of await readdir(proposeDir)) {
+        if (!f.endsWith(".json")) continue
+        const p = (await Bun.file(path.join(proposeDir, f)).json()) as { id: string; perspectiveId: string }
+        proposalPerspective.set(p.id, p.perspectiveId)
+      }
+      const critDir = path.join(runDir, "artifacts", "critique")
+      const critFiles = await readdir(critDir)
+      expect(critFiles.some((f) => f.endsWith(".json"))).toBe(true)
+      for (const f of critFiles) {
+        if (!f.endsWith(".json")) continue
+        const c = (await Bun.file(path.join(critDir, f)).json()) as { proposalId: string; reviewerPerspectiveId: string }
+        const proposalPersp = proposalPerspective.get(c.proposalId)
+        expect(proposalPersp).toBeDefined()
+        expect(c.reviewerPerspectiveId).not.toBe(proposalPersp)
+      }
       // fold equality
       const folded = foldEvents(events)
       const snapshot = await Effect.runPromise(loadSnapshot(runDir))
@@ -504,4 +541,38 @@ describe("debate E2E", () => {
       await env.cleanup()
     }
   }, { timeout: 120_000 })
+})
+
+describe("debate consensus routing", () => {
+  test("score threshold routes to select", () => {
+    const routing = routeConsensus({ score: 0.8, round: 1, proposalsThisRound: 3, policy: { threshold: 0.7, maxRounds: 2, minProposals: 2 } })
+    expect(routing.to).toBe("select")
+    expect(routing.reason).toBe("consensus.score_met")
+  })
+  test("below threshold continues to next round", () => {
+    const routing = routeConsensus({ score: 0.4, round: 1, proposalsThisRound: 3, policy: { threshold: 0.7, maxRounds: 2, minProposals: 2 } })
+    expect(routing.to).toBe("propose")
+    expect(routing.reason).toBe("consensus.continue")
+    expect(routing.nextRound).toBe(2)
+  })
+  test("rounds exhausted routes to select", () => {
+    const routing = routeConsensus({ score: 0.4, round: 2, proposalsThisRound: 3, policy: { threshold: 0.7, maxRounds: 2, minProposals: 2 } })
+    expect(routing.to).toBe("select")
+    expect(routing.reason).toBe("consensus.rounds_exhausted")
+  })
+  test("few proposals routes to select with warning", () => {
+    const routing = routeConsensus({ score: 0.4, round: 1, proposalsThisRound: 1, policy: { threshold: 0.7, maxRounds: 2, minProposals: 2 } })
+    expect(routing.to).toBe("select")
+    expect(routing.reason).toBe("consensus.few_proposals")
+    expect(routing.warning).toContain("consensus.few_proposals")
+  })
+  test("runConsensus computes score and decision", () => {
+    const critiques = [
+      { proposalId: "a", recommendation: "accept" as const },
+      { proposalId: "b", recommendation: "revise" as const },
+    ]
+    const { result, routing } = runConsensus({ critiques, round: 1, proposalsThisRound: 2, policy: { threshold: 0.7, maxRounds: 2, minProposals: 1 } })
+    expect(result.score).toBe(0.75)
+    expect(routing.to).toBe("select")
+  })
 })
