@@ -24,7 +24,7 @@ _None._
 |---|---|---|---|
 | P0-11 | Phase 0 exit — owner acceptance and tag v0.0.0 | review | claude-lead / main |
 | P3-16 | Minimal t0 runner for the P3 exit criterion | in_progress | autogit-lead / p3-16-minimal |
-| P4-01 | evaluate node (two judges) + deterministic aggregation | in_progress | autogit-lead / p4-01-evaluate |
+| P4-01 | evaluate node (two judges) + deterministic aggregation | review | autogit-lead / p4-01-evaluate |
 
 ## Ready
 
