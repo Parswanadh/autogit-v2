@@ -23,8 +23,8 @@ _None._
 | Task | Title | Status | Owner / branch |
 |---|---|---|---|
 | P0-11 | Phase 0 exit — owner acceptance and tag v0.0.0 | review | claude-lead / main |
-| P2-09 | Debate phase exit: scripted E2E + live smoke script | in_progress | autogit-lead / p2-09-debate-exit |
-| P3-05.3 | Content detectors + runner (stubs, todo, readme, index) | in_progress | autogit-lead / p3-05-3-content |
+| P2-09 | Debate phase exit: scripted E2E + live smoke script | review | autogit-lead / p2-09-debate-exit |
+| P3-05.3 | Content detectors + runner (stubs, todo, readme, index) | review | autogit-lead / p3-05-3-content |
 
 ## Ready
 
