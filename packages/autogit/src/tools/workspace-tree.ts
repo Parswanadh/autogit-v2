@@ -20,6 +20,8 @@ export interface WorkspaceTreeDeps {
   resolveWorkspace: (runId: string) => Promise<string>
 }
 
+// Spec set only; gitignored entries are excluded via readGitignore below.
+// Unignored large dirs (e.g. node_modules) are bounded by maxEntries truncation.
 const EXCLUDED_DIRS = new Set([".git", ".venv", "__pycache__"])
 
 async function readGitignore(root: string): Promise<string[]> {
