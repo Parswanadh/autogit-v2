@@ -3,6 +3,6 @@ Written by the lead only. One row per implementer or reviewer launch, so a resta
 | Task | Branch | Worktree | Agent | task_id | PR | Started | State |
 |---|---|---|---|---|---|---|---|
 | P3-09 | p3-09-test-author | .worktrees/p3-09-test-author | beam | - | - | 2026-10-27 | in_progress |
-| P3-12 | p3-12-diagnose | .worktrees/p3-12-diagnose | beam | - | - | 2026-10-27 | in_progress |
-| P5-05 | p5-05-tui-panel | .worktrees/p5-05-tui-panel | beam | - | - | 2026-10-27 | in_progress |
+| P3-12 | p3-12-diagnose | .worktrees/p3-12-diagnose | beam | - | https://github.com/Parswanadh/autogit-v2/pull/73 | 2026-10-27 | review |
+| P5-05 | p5-05-tui-panel | .worktrees/p5-05-tui-panel | beam | - | https://github.com/Parswanadh/autogit-v2/pull/74 | 2026-10-27 | review |
 | P6-02 | p6-02-perf | .worktrees/p6-02-perf | beam | - | - | 2026-10-27 | in_progress |
