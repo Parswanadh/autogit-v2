@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" tests="4" errors="0" failures="1" skipped="0" time="0.5">
+    <testcase classname="tests.acceptance.test_sample" name="test_one" time="0.1">
+      <properties>
+        <property name="req" value="REQ-001"/>
+      </properties>
+    </testcase>
+    <testcase classname="tests.acceptance.test_sample" name="test_two" time="0.1">
+      <properties>
+        <property name="req" value="REQ-002"/>
+      </properties>
+    </testcase>
+    <testcase classname="tests.acceptance.test_sample" name="test_three" time="0.1"/>
+    <testcase classname="tests.acceptance.test_sample" name="test_fail" time="0.2">
+      <properties>
+        <property name="req" value="REQ-001"/>
+      </properties>
+      <failure message="assert x == y">AssertionError: assert 1 == 2</failure>
+    </testcase>
+  </testsuite>
+</testsuites>
