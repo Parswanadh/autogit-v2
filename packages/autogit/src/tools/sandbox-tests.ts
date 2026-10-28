@@ -113,7 +113,20 @@ export function makeSandboxTestsTool(deps: SandboxDeps): Tool.Info<typeof Sandbo
 
         const collectionErrorCase = parsed.cases.find((testCase) => testCase.outcome === "error")
         const hasCollectionErrors = parsed.errors > 0
-        const collected = !hasCollectionErrors
+
+        if (hasCollectionErrors) {
+          return {
+            output: {
+              collected: false,
+              passed: 0,
+              failed: 0,
+              cases: [],
+              truncated: false,
+              collectionError: collectionErrorCase?.message ?? "collection error",
+            },
+            content: JSON.stringify({ collected: false, collectionError: collectionErrorCase?.message ?? "collection error" }),
+          }
+        }
 
         const cases = parsed.cases.map((testCase) => ({
           file: caseFile(testCase),
@@ -125,14 +138,13 @@ export function makeSandboxTestsTool(deps: SandboxDeps): Tool.Info<typeof Sandbo
 
         return {
           output: {
-            collected,
+            collected: true,
             passed: parsed.passed,
             failed: parsed.failed,
             cases,
             truncated: false,
-            collectionError: hasCollectionErrors ? (collectionErrorCase?.message ?? "collection error") : undefined,
           },
-          content: JSON.stringify({ collected, passed: parsed.passed, failed: parsed.failed }),
+          content: JSON.stringify({ collected: true, passed: parsed.passed, failed: parsed.failed }),
         }
       }),
   }

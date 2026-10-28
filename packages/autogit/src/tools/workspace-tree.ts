@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Tool } from "@opencode/schema/tool"
-import { AutogitSessionMetadata } from "./submit.js"
+import { resolveSandboxContext } from "./sandbox-context.js"
 import path from "node:path"
 import { readdir } from "node:fs/promises"
 
@@ -20,11 +20,7 @@ export interface WorkspaceTreeDeps {
   resolveWorkspace: (runId: string) => Promise<string>
 }
 
-const EXCLUDED_DIRS = new Set([".git", ".venv", "venv", "__pycache__", "node_modules", ".pytest_cache"])
-
-function missingMetadata(sessionID: string): Tool.Error {
-  return new Tool.Error({ message: `Missing autogit session metadata for session ${sessionID}` })
-}
+const EXCLUDED_DIRS = new Set([".git", ".venv", "__pycache__"])
 
 async function readGitignore(root: string): Promise<string[]> {
   try {
@@ -74,10 +70,17 @@ function isIgnored(relPath: string, isDir: boolean, patterns: string[]): boolean
       negate = true
       pattern = pattern.slice(1)
     }
+    // A leading slash anchors the pattern to the workspace root (gitignore semantics);
+    // strip it so the matcher sees a root-relative path.
+    let anchored = pattern.includes("/")
+    if (pattern.startsWith("/")) {
+      anchored = true
+      pattern = pattern.slice(1)
+    }
     const dirOnly = pattern.endsWith("/")
     if (dirOnly) pattern = pattern.slice(0, -1)
     if (dirOnly && !isDir) continue
-    const anchored = pattern.includes("/")
+    if (pattern === "") continue
     const regex = globToRegex(pattern)
     const target = anchored ? relPath : (relPath.split("/").pop() ?? relPath)
     if (regex.test(target)) ignored = !negate
@@ -164,19 +167,7 @@ export function makeWorkspaceTreeTool(deps: WorkspaceTreeDeps): Tool.Info<typeof
     options: { codemode: false, permission: "workspace_tree" },
     execute: (input, context) =>
       Effect.gen(function* () {
-        const metadata = yield* Effect.tryPromise({
-          try: () => deps.getMetadata(context.sessionID),
-          catch: (cause) => new Tool.Error({ message: `reading session metadata for "${context.sessionID}" failed: ${String(cause)}` }),
-        })
-        if (metadata === undefined) return yield* missingMetadata(context.sessionID)
-        const parsed = yield* Schema.decodeUnknownEffect(AutogitSessionMetadata)(metadata).pipe(
-          Effect.mapError((error) => new Tool.Error({ message: `Invalid autogit session metadata for session "${context.sessionID}": ${error.message}` })),
-        )
-        const runId = parsed.autogit.runId
-        const workspaceDir = yield* Effect.tryPromise({
-          try: () => deps.resolveWorkspace(runId),
-          catch: (cause) => new Tool.Error({ message: `Unknown run ${runId}: ${String(cause)}` }),
-        })
+        const { workspaceDir } = yield* resolveSandboxContext(deps, context.sessionID)
         const maxDepth = input.maxDepth ?? 6
         const maxEntries = input.maxEntries ?? 2000
         const result = yield* Effect.tryPromise({
@@ -186,11 +177,4 @@ export function makeWorkspaceTreeTool(deps: WorkspaceTreeDeps): Tool.Info<typeof
         return { output: result, content: result.tree }
       }),
   }
-}
-
-export function registerSandboxTools(
-  editor: { add: (tool: Tool.Info) => void },
-  deps: WorkspaceTreeDeps,
-): void {
-  editor.add(makeWorkspaceTreeTool(deps))
 }

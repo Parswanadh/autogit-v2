@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { Tool } from "@opencode/schema/tool"
 import { join } from "node:path"
-import { makeWorkspaceTreeTool, registerSandboxTools } from "../../src/tools/workspace-tree.js"
+import { makeWorkspaceTreeTool } from "../../src/tools/workspace-tree.js"
+import { registerSandboxTools } from "../../src/tools/sandbox.js"
 import type { WorkspaceTreeDeps } from "../../src/tools/workspace-tree.js"
+import type { SandboxDeps } from "../../src/tools/sandbox-context.js"
 
 const context = {
   sessionID: "ses_tree",
@@ -14,13 +16,15 @@ const context = {
 
 const metadata = (runId = "run_test") => ({ autogit: { runId, node: "implement", attempt: 1 } })
 
-function depsFor(workspaceDir: string, meta: Record<string, unknown> | undefined): WorkspaceTreeDeps {
+function depsFor(workspaceDir: string, meta: Record<string, unknown> | undefined): SandboxDeps {
   return {
     getMetadata: async () => meta,
     resolveWorkspace: async (runId: string) => {
       if (runId !== "run_test") throw new Error(`Unknown run ${runId}`)
       return workspaceDir
     },
+    runBackend: async () => ({ exitCode: 0, stdout: "", stderr: "", timedOut: false, truncated: false }),
+    runPytest: async () => ({ junitXml: "", exitCode: 0, timedOut: false }),
   }
 }
 
@@ -46,7 +50,7 @@ describe("workspace_tree tool", () => {
   test("tool-names-are-canonical", () => {
     const registered: string[] = []
     registerSandboxTools({ add: (tool) => { registered.push(tool.name) } }, depsFor(fixtureRoot, metadata()))
-    expect(registered).toEqual(["workspace_tree"])
+    expect(registered).toEqual(["sandbox_run", "sandbox_tests", "workspace_tree"])
   })
 
   test("tool-options-carry-permission-action", () => {

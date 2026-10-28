@@ -2,11 +2,8 @@ import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 import { Effect } from "effect"
 import { Tool } from "@opencode/schema/tool"
-import {
-  makeSandboxRunTool,
-  registerSandboxTools,
-  type SandboxDeps,
-} from "../../src/tools/sandbox-run.js"
+import { makeSandboxRunTool, type SandboxDeps } from "../../src/tools/sandbox-run.js"
+import { registerSandboxTools } from "../../src/tools/sandbox.js"
 import { Glob } from "bun"
 import { runProcess } from "../../src/sandbox/process.js"
 
@@ -74,7 +71,21 @@ describe("sandbox-run tools", () => {
       },
       rec.deps,
     )
-    expect(registered).toEqual(["sandbox_run", "sandbox_tests"])
+    expect(registered).toEqual(["sandbox_run", "sandbox_tests", "workspace_tree"])
+  })
+
+  test("registerSandboxTools-registers-all-three", () => {
+    const registered: string[] = []
+    const rec = recorder(metadata())
+    registerSandboxTools(
+      {
+        add: (tool) => {
+          registered.push(tool.name)
+        },
+      },
+      rec.deps,
+    )
+    expect(registered).toEqual(["sandbox_run", "sandbox_tests", "workspace_tree"])
   })
 
   test("tool-options-carry-permission-action", () => {
