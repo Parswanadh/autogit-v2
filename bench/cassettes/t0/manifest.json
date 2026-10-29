@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "suite": "t0",
+  "pinned": true,
+  "cassettes": [
+    {
+      "file": "t0-loop-run.json",
+      "checksum": "sha256:autogit-t0-replay-pinned"
+    }
+  ]
+}

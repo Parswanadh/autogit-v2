@@ -1,0 +1,26 @@
+# AutoGIT replay E2E (docs/autogit/AGENT_PROTOCOL.md §4.5).
+name: replay
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+concurrency:
+  group: replay-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
+      - name: Replay t0 (deterministic, no network)
+        working-directory: packages/autogit
+        run: ../../script/dev-sandbox.sh bun test test/e2e/replay*.test.ts
