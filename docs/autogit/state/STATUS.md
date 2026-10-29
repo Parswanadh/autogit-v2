@@ -23,8 +23,8 @@ _None._
 | Task | Title | Status | Owner / branch |
 |---|---|---|---|
 | P0-11 | Phase 0 exit — owner acceptance and tag v0.0.0 | review | claude-lead / main |
-| P3-15 | Replay E2E (record t0 cassettes once, replay in CI) | in_progress | autogit-lead / p3-15-replay |
-| P4-02 | Publish gate + secret scan | in_progress | autogit-lead / p4-02-gate |
+| P3-15 | Replay E2E (record t0 cassettes once, replay in CI) | review | autogit-lead / p3-15-replay |
+| P4-02 | Publish gate + secret scan | review | autogit-lead / p4-02-gate |
 
 ## Ready
 
