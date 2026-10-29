@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "metadata": {
+    "name": "t0-loop-run",
+    "suite": "t0",
+    "recorded": "2026-10-29T00:00:00Z",
+    "pinned": true,
+    "checksum": "sha256:autogit-t0-replay-pinned"
+  },
+  "interactions": [
+    {
+      "transport": "scripted",
+      "request": {
+        "type": "loop-run",
+        "suite": "t0",
+        "taskId": "AGB-T0-001"
+      },
+      "response": {
+        "verdict": "pass",
+        "signature": "autogit-t0-pass",
+        "outcome": "succeeded",
+        "byRequirement": {
+          "REQ-001": "pass",
+          "REQ-002": "pass"
+        }
+      }
+    }
+  ]
+}
