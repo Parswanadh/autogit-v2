@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import type { AutogitHost } from "../host/interface.ts"
 
 export interface Lesson {
@@ -52,15 +52,14 @@ function parseLessonValue(value: unknown): Lesson | undefined {
   if (typeof record.category !== "string") return undefined
   if (typeof record.fix !== "string") return undefined
   if (typeof record.planHash !== "string") return undefined
-  const result: Lesson = {
+  return {
     signature: record.signature,
     category: record.category,
     fix: record.fix,
     planHash: record.planHash,
+    ...(typeof record.runId === "string" ? { runId: record.runId } : {}),
+    ...(typeof record.createdAt === "string" ? { createdAt: record.createdAt } : {}),
   }
-  if (typeof record.runId === "string") (result as Lesson).runId = record.runId
-  if (typeof record.createdAt === "string") (result as Lesson).createdAt = record.createdAt
-  return result
 }
 
 function isOlder(a: { key: string; lesson: Lesson }, b: { key: string; lesson: Lesson }): boolean {

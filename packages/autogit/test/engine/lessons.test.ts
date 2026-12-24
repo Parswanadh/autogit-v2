@@ -4,8 +4,6 @@ import { makeFakeHost } from "../../src/host/index"
 import {
   findLessons,
   lessonKey,
-  LESSON_CAP_DEFAULT,
-  LESSON_PREFIX,
   recordLesson,
   toDiagnoseLessons,
   type Lesson,

@@ -27,7 +27,7 @@ export interface RunProgress {
   readonly usage: RunUsage
 }
 
-const RUN_STATUSES = new Set<RunProgress["status"]>([
+const RUN_STATUSES: readonly RunProgress["status"][] = [
   "queued",
   "running",
   "paused",
@@ -35,16 +35,16 @@ const RUN_STATUSES = new Set<RunProgress["status"]>([
   "needs_attention",
   "failed",
   "cancelled",
-])
+]
 
-const STAGE_STATES = new Set<RunStageState>([
+const STAGE_STATES: readonly RunStageState[] = [
   "queued",
   "running",
   "succeeded",
   "needs_attention",
   "failed",
   "cancelled",
-])
+]
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -73,7 +73,7 @@ function mapStage(raw: unknown): RunStageProgress {
   if (node === undefined) throw new Error("fromRpcGet: stage is missing a string 'node'")
   let state = asString(raw.state)
   let resolvedState: RunStageState
-  if (state !== undefined && STAGE_STATES.has(state as RunStageState)) {
+  if (state !== undefined && STAGE_STATES.includes(state as RunStageState)) {
     resolvedState = state as RunStageState
   } else {
     const outcome = asString(raw.outcome) ?? asString(raw.lastOutcome)
@@ -123,7 +123,7 @@ export function fromRpcGet(output: { runId: string; status: string; stages: unkn
   if (runId === undefined) throw new Error("fromRpcGet: output is missing a string 'runId'")
   const status = asString(output.status)
   if (status === undefined) throw new Error("fromRpcGet: output is missing a string 'status'")
-  if (!RUN_STATUSES.has(status as RunProgress["status"])) {
+  if (!RUN_STATUSES.includes(status as RunProgress["status"])) {
     throw new Error(`fromRpcGet: unknown run status '${status}'`)
   }
   if (!Array.isArray(output.stages)) throw new Error("fromRpcGet: output.stages must be an array")

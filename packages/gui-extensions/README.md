@@ -615,6 +615,7 @@ export const builtins = Extension.compose(
   { ...updater, main: () => import("./updater/main") },
   { ...ssh, main: () => import("./ssh/main") },
   { ...wsl, main: () => import("./wsl/main") },
+  { ...autogit, main: () => import("./autogit/main") },
 )
 ```
 
@@ -640,6 +641,7 @@ export const builtins = Extension.compose(
   { ...updater, renderer: eager(updaterRenderer) },
   { ...ssh, renderer: eager(sshRenderer) },
   { ...wsl, renderer: eager(wslRenderer) },
+  { ...autogit, renderer: eager(autogitRenderer) },
 )
 ```
 
