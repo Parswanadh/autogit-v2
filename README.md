@@ -1,129 +1,80 @@
-<p align="center">
-  <a href="https://opencode.ai">
-    <picture>
-      <source srcset="packages/console/app/src/asset/logo-ornate-dark.svg" media="(prefers-color-scheme: dark)">
-      <source srcset="packages/console/app/src/asset/logo-ornate-light.svg" media="(prefers-color-scheme: light)">
-      <img src="packages/console/app/src/asset/logo-ornate-light.svg" alt="OpenCode logo">
-    </picture>
-  </a>
-</p>
-<p align="center">The open source AI coding agent.</p>
-<p align="center">
-  <a href="https://opencode.ai/discord"><img alt="Discord" src="https://img.shields.io/discord/1391832426048651334?style=flat-square&label=discord" /></a>
-  <a href="https://www.npmjs.com/package/opencode-ai"><img alt="npm" src="https://img.shields.io/npm/v/opencode-ai?style=flat-square" /></a>
-  <a href="https://github.com/anomalyco/opencode/actions/workflows/publish.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/publish.yml?style=flat-square&branch=dev" /></a>
-</p>
+# AutoGIT
 
-<p align="center">
-  <a href="README.md">English</a> |
-  <a href="README.zh.md">简体中文</a> |
-  <a href="README.zht.md">繁體中文</a> |
-  <a href="README.ko.md">한국어</a> |
-  <a href="README.de.md">Deutsch</a> |
-  <a href="README.es.md">Español</a> |
-  <a href="README.fr.md">Français</a> |
-  <a href="README.it.md">Italiano</a> |
-  <a href="README.da.md">Dansk</a> |
-  <a href="README.ja.md">日本語</a> |
-  <a href="README.pl.md">Polski</a> |
-  <a href="README.ru.md">Русский</a> |
-  <a href="README.bs.md">Bosanski</a> |
-  <a href="README.ar.md">العربية</a> |
-  <a href="README.no.md">Norsk</a> |
-  <a href="README.br.md">Português (Brasil)</a> |
-  <a href="README.th.md">ไทย</a> |
-  <a href="README.tr.md">Türkçe</a> |
-  <a href="README.uk.md">Українська</a> |
-  <a href="README.bn.md">বাংলা</a> |
-  <a href="README.gr.md">Ελληνικά</a> |
-  <a href="README.vi.md">Tiếng Việt</a>
-</p>
+AutoGIT aims to turn an idea or an arXiv paper into a small Python project with working tests. Several AI agents research the problem, debate how to solve it, write the tests first, and then write the code.
 
-[![OpenCode Terminal UI](packages/web/src/assets/lander/screenshot.png)](https://opencode.ai)
+It is a TypeScript rebuild of my earlier [Python version](https://github.com/Parswanadh/AutoGIT), built on top of [opencode](https://github.com/anomalyco/opencode).
 
----
+> **Status: in progress.** The stages are built and tested one by one, but only the first one is connected to the live engine. `autogit pipeline run` starts a run and then stops, so it cannot build a project from start to finish yet.
 
-### Installation
+## How it is designed to work
 
-```bash
-# YOLO
-curl -fsSL https://opencode.ai/install | bash
-
-# Package managers
-npm i -g opencode-ai@latest        # or bun/pnpm/yarn
-scoop install opencode             # Windows
-choco install opencode             # Windows
-brew install anomalyco/tap/opencode # macOS and Linux (recommended, always up to date)
-brew install opencode              # macOS and Linux (official brew formula, updated less)
-sudo pacman -S opencode            # Arch Linux (Stable)
-paru -S opencode-bin               # Arch Linux (Latest from AUR)
-mise use -g opencode               # Any OS
-nix run nixpkgs#opencode           # or github:anomalyco/opencode for latest dev branch
+```mermaid
+flowchart LR
+  A[Idea or paper] --> B[Requirements]
+  B --> C[Research]
+  C --> D[Agents propose<br/>and critique]
+  D --> E[Pick a design]
+  E --> F[Write tests]
+  F --> G[Write code]
+  G --> H[Run in a sandbox]
+  H -- fails --> I[Diagnose and fix]
+  I --> H
+  H -- passes --> J[Judge quality]
+  J --> K[Package]
 ```
 
-> [!TIP]
-> Remove versions older than 0.1.x before installing.
+- **Tests come first.** One agent writes the tests and another writes the code. The code agent is not allowed to edit the acceptance tests.
+- **Plain code decides what happens next.** Models fill in structured results, and ordinary functions choose the next stage. This makes the routing easy to test.
+- **Runs can be resumed.** Every step is saved to a log, so a stopped run can continue from the last finished stage.
 
-### Desktop App (BETA)
+## What works today
 
-OpenCode is also available as a desktop application. Download directly from the [releases page](https://github.com/anomalyco/opencode/releases) or [opencode.ai/download](https://opencode.ai/download).
+| Part | State |
+|---|---|
+| Engine: routing, budgets, resume, run history | Working, tested with scripted model replies |
+| Stages from intake to evaluation | Built and tested one by one. Only intake is connected to the live engine |
+| Sandbox with no network access | Built and tested with [bubblewrap](https://github.com/containers/bubblewrap), not connected yet |
+| Packaging | First version built, still being finished |
+| Publishing to GitHub | Secret scan built, publishing not started |
+| Benchmark | 30 tasks listed, no results yet |
 
-| Platform              | Download                           |
-| --------------------- | ---------------------------------- |
-| macOS (Apple Silicon) | `opencode-desktop-mac-arm64.dmg`   |
-| macOS (Intel)         | `opencode-desktop-mac-x64.dmg`     |
-| Windows               | `opencode-desktop-windows-x64.exe` |
-| Linux                 | `.deb`, `.rpm`, or `.AppImage`     |
+## Try it
 
-```bash
-# macOS (Homebrew)
-brew install --cask opencode-desktop
-# Windows (Scoop)
-scoop bucket add extras; scoop install extras/opencode-desktop
-```
-
-#### Installation Directory
-
-The install script respects the following priority order for the installation path:
-
-1. `$OPENCODE_INSTALL_DIR` - Custom installation directory
-2. `$XDG_BIN_DIR` - XDG Base Directory Specification compliant path
-3. `$HOME/bin` - Standard user binary directory (if it exists or can be created)
-4. `$HOME/.opencode/bin` - Default fallback
+You need [Bun](https://bun.sh), Git and Python 3.11 or newer.
 
 ```bash
-# Examples
-OPENCODE_INSTALL_DIR=/usr/local/bin curl -fsSL https://opencode.ai/install | bash
-XDG_BIN_DIR=$HOME/.local/bin curl -fsSL https://opencode.ai/install | bash
+git clone --depth 1 https://github.com/Parswanadh/autogit-v2.git
+cd autogit-v2
+bun install
+bun run dev doctor                   # check your setup
+bun run dev pipeline --help          # see the commands
+bun run dev pipeline config --print  # see every setting
 ```
 
-### Agents
+It keeps its own settings, database and ports, so it does not touch an opencode install on the same computer.
 
-OpenCode includes two built-in agents you can switch between with the `Tab` key.
+## Run the tests
 
-- **build** - Default, full-access agent for development work
-- **plan** - Read-only agent for analysis and code exploration
-  - Denies file edits by default
-  - Asks permission before running bash commands
-  - Ideal for exploring unfamiliar codebases or planning changes
+```bash
+cd packages/autogit
+bun test
+```
 
-Also included is a **general** subagent for complex searches and multistep tasks.
-This is used internally and can be invoked using `@general` in messages.
+The tests use scripted model replies, so they need no API key.
 
-Learn more about [agents](https://opencode.ai/docs/agents).
+## Where to look
 
-### Documentation
+| Folder | What is in it |
+|---|---|
+| [`packages/autogit`](packages/autogit) | The pipeline: engine, stages, agents, sandbox |
+| [`packages/autogit-bench`](packages/autogit-bench) | The benchmark runner |
+| [`bench`](bench) | Benchmark tasks and hidden tests |
+| [`docs/autogit`](docs/autogit) | Design, task list and decisions |
 
-For more info on how to configure OpenCode, [**head over to our docs**](https://opencode.ai/docs).
+Most other folders come from opencode. The changes made to them are listed in [`UPSTREAM_DIFF.md`](docs/autogit/UPSTREAM_DIFF.md).
 
-### Contributing
+Coding agents write most of the code, one task at a time, from the specs in `docs/autogit`.
 
-If you're interested in contributing to OpenCode, please read our [contributing docs](./CONTRIBUTING.md) before submitting a pull request.
+## Credits
 
-### Building on OpenCode
-
-If you are working on a project that's related to OpenCode and is using "opencode" as part of its name, for example "opencode-dashboard" or "opencode-mobile", please add a note to your README to clarify that it is not built by the OpenCode team and is not affiliated with us in any way.
-
----
-
-**Join our community** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
+AutoGIT is built on [opencode](https://github.com/anomalyco/opencode) and keeps its full history and [MIT license](LICENSE). It is not made by the opencode team and is not affiliated with them.
