@@ -5,8 +5,9 @@ import { tmpdir } from "../../../core/test/fixture/tmpdir"
 import { envCacheKey, ensureEnv, normalizeRequirements } from "../../src/sandbox/env"
 import { runProcess } from "../../src/sandbox/process"
 
-const uvProbe = Bun.spawnSync(["uv", "--version"], { stdout: "pipe", stderr: "pipe" })
-const hasUv = uvProbe.exitCode === 0 && !!Bun.which("uv")
+// spawnSync throws when the binary is missing, so look it up before running it.
+const hasUv =
+  !!Bun.which("uv") && Bun.spawnSync(["uv", "--version"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0
 
 const pythonProbe = Bun.spawnSync(["python3", "--version"], { stdout: "pipe", stderr: "pipe" })
 const pythonText = (pythonProbe.stdout.toString() + pythonProbe.stderr.toString()).trim()
