@@ -28,18 +28,21 @@ describe("sandbox bwrap", () => {
       "--ro-bind",
       "/",
       "/",
-      "--bind",
-      "/w",
-      "/w",
-      "--bind",
-      "/c",
-      "/c",
       "--tmpfs",
       "/tmp",
       "--proc",
       "/proc",
       "--dev",
       "/dev",
+      "--bind",
+      "/h",
+      "/h",
+      "--bind",
+      "/w",
+      "/w",
+      "--bind",
+      "/c",
+      "/c",
       "--setenv",
       "HOME",
       "/h",
@@ -48,7 +51,8 @@ describe("sandbox bwrap", () => {
     expect(args).toContain("--unshare-net")
     expect(args).not.toContain("--share-net")
     expect(args.indexOf("--ro-bind")).toBeLessThan(args.indexOf("--bind"))
-    expect(args).toContain("--tmpfs")
+    // A later tmpfs on /tmp would hide any bound directory that lives under it.
+    expect(args.indexOf("--tmpfs")).toBeLessThan(args.indexOf("--bind"))
   })
 
   test("bwrap-args-without-env-cache", () => {
@@ -60,15 +64,18 @@ describe("sandbox bwrap", () => {
       "--ro-bind",
       "/",
       "/",
-      "--bind",
-      "/w",
-      "/w",
       "--tmpfs",
       "/tmp",
       "--proc",
       "/proc",
       "--dev",
       "/dev",
+      "--bind",
+      "/h",
+      "/h",
+      "--bind",
+      "/w",
+      "/w",
       "--setenv",
       "HOME",
       "/h",
@@ -217,6 +224,21 @@ describe("sandbox bwrap", () => {
       exists = false
     }
     expect(exists).toBe(false)
+  })
+
+  test.skipIf(!hasBwrap || !hasPython)("bwrap-home-is-writable", async () => {
+    await using directory = await tmpdir("bwrap-home-")
+    const workspace = join(directory.path, "workspace")
+    await mkdir(workspace, { recursive: true })
+    const result = await runInBwrap({
+      command: "python3",
+      args: ["-c", "import os; p = os.path.join(os.environ['HOME'], 'f'); open(p, 'w').write('x'); print(open(p).read())"],
+      cwd: workspace,
+      workspaceDir: workspace,
+      timeoutMs: 15000,
+    })
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout.trim()).toBe("x")
   })
 
   test.skipIf(!hasBwrap || !hasPython)("bwrap-workspace-and-env-cache-writable", async () => {
