@@ -26,7 +26,8 @@ export class BwrapNetworkRequested extends Error {
 }
 
 export function isBwrapAvailable(): boolean {
-  if (Bun.which("bwrap") === null) return false
+  // Bun.which caches the PATH the process started with, so pass the current one.
+  if (Bun.which("bwrap", { PATH: process.env.PATH ?? "" }) === null) return false
   // Binary present is necessary but not sufficient: the kernel may deny the
   // user-namespace / network-namespace setup bwrap needs (common in locked-down
   // containers). Probe once with a minimal sandbox so callers skip cleanly
@@ -43,6 +44,8 @@ export function buildBwrapArgs(input: {
   envCacheDir?: string
   home: string
 }): string[] {
+  // bwrap applies mounts in order. The /tmp tmpfs must come before the binds, or it
+  // hides a workspace, env cache or home that lives under /tmp.
   const args: string[] = [
     "bwrap",
     "--die-with-parent",
@@ -50,6 +53,15 @@ export function buildBwrapArgs(input: {
     "--ro-bind",
     "/",
     "/",
+    "--tmpfs",
+    "/tmp",
+    "--proc",
+    "/proc",
+    "--dev",
+    "/dev",
+    "--bind",
+    input.home,
+    input.home,
     "--bind",
     input.workspaceDir,
     input.workspaceDir,
@@ -57,7 +69,7 @@ export function buildBwrapArgs(input: {
   if (input.envCacheDir !== undefined) {
     args.push("--bind", input.envCacheDir, input.envCacheDir)
   }
-  args.push("--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev", "--setenv", "HOME", input.home, "--")
+  args.push("--setenv", "HOME", input.home, "--")
   return args
 }
 

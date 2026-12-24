@@ -69,6 +69,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
+      # The sandbox environment tests skip themselves without uv.
+      - name: Install uv
+        if: matrix.package == 'autogit'
+        run: pipx install uv
       - name: Test ${{ matrix.package }}
         working-directory: packages/${{ matrix.package }}
         run: bun test

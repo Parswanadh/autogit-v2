@@ -105,11 +105,16 @@ describe("AutoGIT plugin", () => {
     await using opencode = await OpenCode.create({ config: { directory: config, project: false, content: "{}" } })
     // Plugins activate asynchronously per Location, and AutoGIT activates in the later "post" group.
     const names = async () => (await opencode.command.list({ location: { directory: directory.path } })).data.map((command) => command.name)
+    const status = async () =>
+      (await opencode.plugin.list({ location: { directory: directory.path } })).data.find(
+        (plugin) => plugin.id === "autogit.pipeline",
+      )?.state.status
+    // The command can be listed just before the plugin itself is reported active, so wait for both.
+    const ready = async () => (await names()).includes("autogit-ping") && (await status()) === "active"
     const deadline = Date.now() + 10_000
-    while (!(await names()).includes("autogit-ping") && Date.now() < deadline) await Bun.sleep(100)
-    const plugins = await opencode.plugin.list({ location: { directory: directory.path } })
+    while (!(await ready()) && Date.now() < deadline) await Bun.sleep(100)
 
-    expect(plugins.data.find((plugin) => plugin.id === "autogit.pipeline")?.state.status).toBe("active")
+    expect(await status()).toBe("active")
     expect(await names()).toContain("autogit-ping")
   })
 })

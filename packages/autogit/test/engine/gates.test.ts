@@ -2,7 +2,7 @@ import { createHash } from "crypto"
 import { describe, expect, test } from "bun:test"
 import { isBudgetExhausted, isVisitCapExceeded, visitCap } from "../../src/engine/budget.js"
 import { consensusScore, goalCoverage, publishGate, publishGateReason, qualityOverall, verificationVerdict } from "../../src/engine/gates.js"
-import type { PublishGateInput, PublishGateClause, VerifyInput } from "../../src/engine/gates.js"
+import type { PublishGateInput, VerifyInput } from "../../src/engine/gates.js"
 import { canonicalJson, failureSignature, planHash } from "../../src/engine/signature.js"
 
 const loop = {

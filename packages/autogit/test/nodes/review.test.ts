@@ -7,6 +7,7 @@ import {
   checkReviewReport,
   renderReviewPrompt,
   routeAfterReview,
+  type ReviewReport,
 } from "../../src/nodes/review"
 
 describe("review report validation (AC2, AC3)", () => {
@@ -135,7 +136,7 @@ describe("review report validation (AC2, AC3)", () => {
 
 describe("review routing (AC4)", () => {
   test("review-critical-with-cycles-left-routes-fix-review-mode", () => {
-    const report = {
+    const report: ReviewReport = {
       issues: [
         {
           id: "iss-1",
@@ -161,7 +162,7 @@ describe("review routing (AC4)", () => {
   })
 
   test("review-critical-exhausted-routes-verify", () => {
-    const report = {
+    const report: ReviewReport = {
       issues: [
         {
           id: "iss-1",
@@ -178,7 +179,7 @@ describe("review routing (AC4)", () => {
   })
 
   test("review-no-critical-routes-verify", () => {
-    const report = {
+    const report: ReviewReport = {
       issues: [
         {
           id: "iss-1",
